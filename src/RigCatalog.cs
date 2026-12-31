@@ -45,6 +45,9 @@ namespace ShipBuilder
         public bool Shrouds;
         /// <summary>The scale it has on its own ship.</summary>
         public float Scale = 1f;
+        public string Name;
+        /// <summary>At the size it has on its own ship: itself, and putting it up.</summary>
+        public float Price, Labour;
     }
 
     /// <summary>Both give null for what isn't in the game, or no longer.</summary>
@@ -139,8 +142,14 @@ namespace ShipBuilder
         public MastInfo Mast(MastRef template)
         {
             Mast mast = template?.Find();
-            return mast ? new MastInfo { Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
-                Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) } : null;
+            if (!mast)
+                return null;
+            var part = mast.GetComponent<BoatPartOption>();
+            float size = Rig.MastLength(mast) * mast.transform.lossyScale.z;
+            // Some masts can't be ordered in the base game and have no price. This is about what the others cost.
+            float price = part && part.basePrice > 0 ? part.basePrice : 8f * size * size;
+            return new MastInfo { Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
+                Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
         }
     }
 }

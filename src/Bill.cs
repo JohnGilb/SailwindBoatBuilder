@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>
+    /// What a rig costs, by what has changed since she came in. In the game's own units, before the port's exchange rate. Sails are
+    /// on the yard's own bill, and winches, shrouds and rungs come with the sail or mast they are for.
+    /// </summary>
+    public static class Bill
+    {
+        /// <summary>What the yard gives for a part it takes away.</summary>
+        public const float Refund = 0.5f;
+        /// <summary>Making a stay fast, for each unit of its price.</summary>
+        private const float Rigging = 0.25f;
+
+        /// <summary>Off by the config, say.</summary>
+        internal static Func<bool> Charged = () => true;
+
+        public struct Item
+        {
+            public string Text;
+            /// <summary>Negative if the yard pays.</summary>
+            public float Price;
+        }
+
+        /// <param name="stayRate">The price of one metre of stay on this ship.</param>
+        /// <param name="moving">The price of moving a helm or a pump on her.</param>
+        public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving)
+        {
+            var bill = new List<Item>();
+            foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
+            {
+                MastSpec old = pair.Key, mast = pair.Value;
+                MastInfo stock = catalog.Mast((mast ?? old).Template);
+                if (stock == null)
+                    continue;
+                float Price(MastSpec of) => of == null ? 0f : stock.Price * of.Scale * of.Scale / (stock.Scale * stock.Scale);
+                float labour = stock.Labour * (mast ?? old).Scale / stock.Scale;
+                if (old == null)
+                    Add(stock.Name, Price(mast) + labour);
+                else if (mast == null)
+                    Add("take off " + stock.Name, labour - Price(old) * Refund);
+                else if (Mathf.Abs(mast.Scale - old.Scale) > 0.001f)
+                    Add("resize " + stock.Name, Difference(Price(mast) - Price(old)) + labour);
+                else if ((mast.Foot - old.Foot).magnitude > 0.01f || Vector3.Distance(mast.Lean, old.Lean) > 0.1f)
+                    Add("move " + stock.Name, labour);
+            }
+            float Length(ShipLayout layout, StaySpec stay) => stay != null && StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower) ? (upper - lower).magnitude : 0f;
+            foreach (KeyValuePair<StaySpec, StaySpec> pair in Pairs(came.Stays, now.Stays))
+            {
+                float was = Length(came, pair.Key), length = Length(now, pair.Value);
+                if (pair.Key == null)
+                    Add($"stay, {length:0} m", length * stayRate * (1f + Rigging));
+                else if (pair.Value == null)
+                    Add($"take off stay, {was:0} m", was * stayRate * (Rigging - Refund));
+                else if (Mathf.Abs(length - was) > 0.5f) // one that only went along with its mast is in the price of that
+                    Add($"stay, {was:0} m -> {length:0} m", Difference((length - was) * stayRate) + length * stayRate * Rigging);
+            }
+            foreach (string what in came.Fittings.Concat(now.Fittings).Select(f => f.What).Distinct())
+            {
+                FittingSpec old = came.Fittings.FirstOrDefault(f => f.What == what), fitting = now.Fittings.FirstOrDefault(f => f.What == what);
+                if (old == null || fitting == null || (old.At - fitting.At).magnitude > 0.01f || Mathf.Abs(old.Turn - fitting.Turn) > 0.1f)
+                    Add("move deck fitting", moving);
+            }
+            return bill;
+
+            float Difference(float more) => more > 0f ? more : more * Refund;
+
+            void Add(string text, float price)
+            {
+                if (Mathf.Abs(price) >= 0.5f)
+                    bill.Add(new Item { Text = text, Price = price });
+            }
+        }
+
+        /// <summary>
+        /// Each part as it was and as it is. By name, and what is left by the part it was made from, as a design or a rig that is
+        /// copied afresh may give the same mast another name.
+        /// </summary>
+        private static IEnumerable<KeyValuePair<T, T>> Pairs<T>(List<T> came, List<T> now) where T : SparSpec
+        {
+            var old = new List<T>(came);
+            var fresh = new List<T>();
+            foreach (T spar in now)
+            {
+                T same = old.FirstOrDefault(o => o.Name == spar.Name && Alike(o, spar));
+                if (same == null)
+                {
+                    fresh.Add(spar);
+                    continue;
+                }
+                old.Remove(same);
+                yield return new KeyValuePair<T, T>(same, spar);
+            }
+            foreach (T spar in fresh)
+            {
+                T same = old.FirstOrDefault(o => Alike(o, spar));
+                old.Remove(same);
+                yield return new KeyValuePair<T, T>(same, spar);
+            }
+            foreach (T gone in old)
+                yield return new KeyValuePair<T, T>(gone, null);
+        }
+
+        private static bool Alike(SparSpec a, SparSpec b) => a.Template == null || b.Template == null ? a.Template == b.Template
+            : a.Template.Ship == b.Template.Ship && a.Template.Slot == b.Template.Slot && a.Template.Name == b.Template.Name;
+
+        // ---- In the yard ----
+
+        private static readonly ConditionalWeakTable<BoatRefs, ShipLayout> Stock = new ConditionalWeakTable<BoatRefs, ShipLayout>();
+
+        /// <summary>Her stock rig is about to become one of ours. That is what she came with, unless she had one of ours before.</summary>
+        internal static void NoteStock(BoatRefs ship, ShipLayout layout)
+        {
+            Stock.Remove(ship);
+            Stock.Add(ship, ShipLayout.FromJson(layout.ToJson())); // the rig goes on changing its own
+        }
+
+        internal static List<Item> For(Shipyard yard, SaveBoatCustomizationData original)
+        {
+            BoatRefs ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
+            var rig = ship.GetComponent<Rig>();
+            ShipLayout came = Records.LayoutOf(original);
+            if (came == null && (!rig || !Stock.TryGetValue(ship, out came)))
+                return new List<Item>();
+            return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee());
+        }
+
+        /// <summary>By her stock stays, as a large ship's cost more.</summary>
+        private static float StayRate(BoatRefs ship)
+        {
+            const float usual = 50f;
+            List<float> rates = ship.GetComponentsInChildren<Mast>(true).Where(m => m.onlyStaysails && !m.GetComponent<BuiltMast>() && m.GetComponent<BoatPartOption>())
+                .Select(m => m.GetComponent<BoatPartOption>().basePrice / Mathf.Max(1f, m.mastHeight * m.transform.lossyScale.z)).Where(r => r > 0f).OrderBy(r => r).ToList();
+            return rates.Count > 0 ? rates[rates.Count / 2] : usual;
+        }
+    }
+
+    /// <summary>The game adds up its order and shows it. Ours comes after that.</summary>
+    [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.UpdateOrder), typeof(bool))]
+    internal static class AddOurBill
+    {
+        private static void Postfix(Shipyard __instance, SaveBoatCustomizationData ___originalData, ref int ___currentOrderTotal)
+        {
+            if (!Bill.Charged() || !__instance.GetCurrentBoat())
+                return;
+            List<Bill.Item> bill;
+            try
+            {
+                bill = Bill.For(__instance, ___originalData);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Ship Builder] can't price the rig: " + e.Message); // then it is free, rather than no order at all
+                return;
+            }
+            if (bill.Count == 0)
+                return;
+            ShipyardUIOrderText paper = ShipyardUI.instance.shipyardOrderText;
+            paper.AddLine(" ");
+            foreach (Bill.Item item in bill)
+            {
+                int price = Mathf.RoundToInt(item.Price * __instance.GetCurrencyRate());
+                ___currentOrderTotal += price;
+                paper.AddLine(price < 0 ? -price + " refund: " + item.Text : price + ": " + item.Text);
+            }
+            string currency = PlayerGold.GetCurrencyName(__instance.region);
+            paper.SetTotalLine(___currentOrderTotal < 0 ? $"TOTAL: {-___currentOrderTotal} {currency} refund" : $"TOTAL: {___currentOrderTotal} {currency}");
+            paper.DisplayCurrentText();
+        }
+    }
+}

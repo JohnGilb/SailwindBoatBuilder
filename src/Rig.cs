@@ -54,7 +54,12 @@ namespace ShipBuilder
         // ---- Putting on and taking off ----
 
         /// <summary>Turns the ship's stock rig into one of ours, the same in every way.</summary>
-        public static Rig Convert(BoatRefs ship) => Install(ship, StockRig.Capture(ship));
+        public static Rig Convert(BoatRefs ship)
+        {
+            ShipLayout stock = StockRig.Capture(ship);
+            Bill.NoteStock(ship, stock);
+            return Install(ship, stock);
+        }
 
         public static Rig Install(BoatRefs ship, ShipLayout layout)
         {

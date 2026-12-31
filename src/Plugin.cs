@@ -34,6 +34,9 @@ namespace ShipBuilder
             ConfigEntry<bool> shrouds = Config.Bind("Rules", "Require shrouds", true,
                 "Masts more than 8 m high need shrouds to hold them up before the shipyard's order can be confirmed. Ships already built aren't affected.");
             ShroudEdits.Required = () => shrouds.Value;
+            ConfigEntry<bool> bill = Config.Bind("Rules", "Charge for rigs", true,
+                "Masts, stays and moved helms and pumps are on the shipyard's bill. Off, only sails are, as in the base game.");
+            Bill.Charged = () => bill.Value;
             gameObject.AddComponent<EditorWindow>();
             DebugKeys.Install(gameObject, Config);
         }
