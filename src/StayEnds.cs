@@ -79,7 +79,7 @@ namespace ShipBuilder
         }
 
         /// <summary>Where a line of sight passes closest to a mast. False if it looks along the mast, or away from it.</summary>
-        private static bool Along(MastSpec mast, float length, Vector3 from, Vector3 way, out float up, out float ahead, out float beside)
+        internal static bool Along(MastSpec mast, float length, Vector3 from, Vector3 way, out float up, out float ahead, out float beside)
         {
             Vector3 axis = StayMath.Turned(mast.Lean, Vector3.up), off = from - mast.Foot;
             float same = Vector3.Dot(way, axis);

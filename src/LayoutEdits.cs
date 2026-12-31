@@ -54,7 +54,7 @@ namespace ShipBuilder
                 Vector3 outward = side.normalized * (side.magnitude + stock.Radius * (scale - before.Scale));
                 winch.Position = foot + StayMath.Turned(lean, new Vector3(outward.x, at.y, outward.z));
                 Vector3 faces = StayMath.TurnedBack(before.Lean, StayMath.Turned(winch.Angles, Vector3.forward));
-                winch.Angles = Facing(StayMath.Turned(lean, faces));
+                winch.Angles = Facing(StayMath.Turned(lean, faces), winch.Angles);
             }
             foreach (SailSpec sail in mast.Sails)
             {
@@ -156,8 +156,8 @@ namespace ShipBuilder
                 layout.Masts.Remove(mast);
                 layout.Stays.RemoveAll(s => s.From.On == mast.Name || s.To.On == mast.Name);
             }
-            else
-                layout.Stays.Remove((StaySpec)spar);
+            else if (spar is StaySpec stay)
+                layout.Stays.Remove(stay);
         }
 
         public static IEnumerable<WinchSpec> Winches(ShipLayout layout) => layout.Spars().SelectMany(s => s.Sails)
@@ -192,6 +192,11 @@ namespace ShipBuilder
                 return StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower)
                     ? Mathf.Max(0f, (upper - lower).magnitude - StayMath.Fittings) : 0f;
             MastInfo stock = catalog.Mast(spar.Template);
+            if (spar is SpritSpec sprit)
+            {
+                reach = stock == null ? 0f : stock.Below * sprit.Scale;
+                return stock == null ? 0f : stock.Band * sprit.Scale;
+            }
             float scale = ((MastSpec)spar).Scale;
             reach = stock == null ? 0f : stock.Reach * scale;
             return stock == null ? 0f : stock.Band * scale;
@@ -207,7 +212,7 @@ namespace ShipBuilder
             float band = Band(layout, spar, catalog, out float reach);
             var sail = new SailSpec { Prefab = prefab, Color = color };
             // It comes in the size the stock mast would take. The Captain may well make it larger.
-            float room = band + (info.Low && spar is MastSpec mast ? (catalog.Mast(mast.Template)?.Below ?? 0f) * mast.Scale : 0f);
+            float room = band + (info.Low && !(spar is StaySpec) ? (catalog.Mast(spar.Template)?.Below ?? 0f) * ((spar as MastSpec)?.Scale ?? ((SpritSpec)spar).Scale) : 0f);
             if (info.Height * info.Scale > room)
                 sail.ScaleY = sail.ScaleZ = Mathf.Max(SmallestSail, Mathf.Floor(room / info.Height * 20f) / 20f);
             else
@@ -268,6 +273,16 @@ namespace ShipBuilder
             if (level < 0.01f)
                 return new Vector3(outward.y > 0f ? -90f : 90f, outward.y > 0f ? 180f : 0f, 0f);
             return new Vector3(-Mathf.Asin(Mathf.Clamp(outward.y, -1f, 1f)) * Mathf.Rad2Deg, Mathf.Atan2(outward.x, outward.z) * Mathf.Rad2Deg, 0f);
+        }
+
+        /// <summary>The same, turned about its z axis so that its x axis stays as close as can be to where it was.</summary>
+        public static Vector3 Facing(Vector3 outward, Vector3 was)
+        {
+            Vector3 angles = Facing(outward), right = StayMath.Turned(was, Vector3.right);
+            float along = Vector3.Dot(right, StayMath.Turned(angles, Vector3.right)), up = Vector3.Dot(right, StayMath.Turned(angles, Vector3.up));
+            if (along * along + up * up > 0.01f)
+                angles.z = Mathf.Atan2(up, along) * Mathf.Rad2Deg;
+            return angles;
         }
     }
 }

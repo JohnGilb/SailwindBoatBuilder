@@ -23,6 +23,7 @@ namespace ShipBuilder.Tests
         }
 
         public MastInfo Mast(MastRef template) =>
+            template?.Name == "bowsprit" ? new MastInfo { Length = 5f, Band = 4f, Below = 0f, Radius = 0.1f } :
             template?.Name == "mast" ? new MastInfo { Length = 12f, Band = 10f, Below = 1f, Radius = 0.15f } : null;
     }
 
@@ -39,6 +40,9 @@ namespace ShipBuilder.Tests
             Name = "stay", From = Anchor.Hull(new Vector3(0f, 3f, 8f)), To = Anchor.OnMast(mast, new Vector3(0f, 11f, 0f)), Sails = sails.ToList()
         };
 
+        public static SpritSpec Bowsprit(params SailSpec[] sails) => new SpritSpec
+            { Name = "bowsprit", Template = new MastRef { Name = "bowsprit" }, At = new Vector3(0f, 3f, 12f), Sails = sails.ToList() };
+
         public static WinchSpec Winch() => new WinchSpec { Position = new Vector3(next += 1f, 0f, 0f) };
 
         public static SailSpec Sail(int prefab, float height, params Line[] winches) => new SailSpec
@@ -52,7 +56,7 @@ namespace ShipBuilder.Tests
         public static SailSpec Jib(float height = 11f) => Sail(Catalog.Jib, height, Line.Halyard, Line.Port, Line.Starboard);
 
         public static ShipLayout Layout(params SparSpec[] spars) => new ShipLayout
-            { Masts = spars.OfType<MastSpec>().ToList(), Stays = spars.OfType<StaySpec>().ToList() };
+            { Masts = spars.OfType<MastSpec>().ToList(), Stays = spars.OfType<StaySpec>().ToList(), Bowsprits = spars.OfType<SpritSpec>().ToList() };
     }
 
     public class WinchNeedsTests
@@ -104,7 +108,7 @@ namespace ShipBuilder.Tests
         {
             MastSpec main = Make.Mast("main", 0f), fore = Make.Mast("fore", 6f);
             StaySpec stay = Make.Stay(main, Make.Sail(Catalog.Jib, 11f)); // ends beyond the foremast, which is nearer its middle
-            List<KeyValuePair<MastSpec, List<Need>>> all = WinchNeeds.ByMast(Make.Layout(main, fore, stay), Game);
+            List<KeyValuePair<SparSpec, List<Need>>> all = WinchNeeds.ByMast(Make.Layout(main, fore, stay), Game);
             Assert.AreEqual(3, all.First(m => m.Key == main).Value.Count);
             Assert.IsEmpty(all.First(m => m.Key == fore).Value);
         }

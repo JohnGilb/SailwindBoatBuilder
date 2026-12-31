@@ -44,17 +44,18 @@ namespace ShipBuilder
 
         /// <summary>
         /// What each mast has to find winches for: its own sails, and those on the stays that belong to it. In the order of
-        /// the layout; masts that need nothing are there too.
+        /// the layout; masts that need nothing are there too. Bowsprits come last, on their own.
         /// </summary>
-        public static List<KeyValuePair<MastSpec, List<Need>>> ByMast(ShipLayout layout, IRigCatalog catalog)
+        public static List<KeyValuePair<SparSpec, List<Need>>> ByMast(ShipLayout layout, IRigCatalog catalog)
         {
-            var all = layout.Masts.Select(m => new KeyValuePair<MastSpec, List<Need>>(m, Of(m, catalog, layout))).ToList();
+            var all = layout.Masts.Select(m => new KeyValuePair<SparSpec, List<Need>>(m, Of(m, catalog, layout))).ToList();
             foreach (StaySpec stay in layout.Stays)
             {
                 MastSpec mast = MastOf(layout, stay, catalog);
                 if (mast != null)
                     all.First(m => m.Key == mast).Value.AddRange(Of(stay, catalog));
             }
+            all.AddRange(layout.Bowsprits.Select(b => new KeyValuePair<SparSpec, List<Need>>(b, Of(b, catalog))));
             return all;
         }
 

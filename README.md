@@ -3,9 +3,16 @@
 A mod for [Sailwind](https://store.steampowered.com/app/1764530/Sailwind/) that lets you build a ship of your own from a bare
 hull: put masts, stays and sails where you like, not only where the shipyard has a place for them.
 
-**Early days:** there is no release yet, and saves may break between versions. Keep a backup of yours.
+**This is an alpha**, for playtesting: rigs may break between versions. Copy your saves before you try it.
 
 AI Tools were used in the development of this mod.
+
+## Install
+
+You need Sailwind 1.0.7 with [BepInEx 5](https://github.com/BepInEx/BepInEx). Unzip `ShipBuilder.zip` from the
+[releases](https://github.com/JohnGilb/SailwindBoatBuilder/releases) into `BepInEx/plugins`.
+
+If you take the mod out, a ship you built has her stock masts back, without sails. Put it back in and your rig returns.
 
 ## Using it
 
@@ -14,11 +21,23 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **Masts:** add any mast from any ship. Drag it by its number, or set its place, lean, turn and size.
 - **Stays:** click where a stay begins and where it ends: a mast, the deck, the bow. Drag its ends to move them. The window says
   whether it can carry a sail.
-- **Sails:** hang any sail the yard sells, and set its height, size and colour. Winches are fitted for you.
+- **Sails:** hang any sail the yard sells, and set its height, size and colour. Winches are fitted for you, unless you switch that off.
+  A bowsprit takes square sails; have it fitted in the yard's own menu first.
+- **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair.
+- Scroll to come right up to what the mouse is on. Hold the right button to move the view.
 - Whatever keeps the rig from being finished is outlined in red.
 - The yard's **Confirm** keeps the rig. **Cancel**, or leaving, gives the ship back as she came in.
 
-Not there yet: placing winches by hand, a price for what you build, and ships with a sail on the bowsprit.
+It works on all the game's own ships. Some ships of other mods draw their masts as part of the hull (Swan's and the Harun
+al-Rashid), and those can't be rebuilt; the window says so. The Starling can be rebuilt, but not yet with her own main mast in
+the new rig.
+
+Not there yet: a price for what you build.
+
+## If something goes wrong
+
+With [Black Box](https://github.com/JohnGilb/SailwindBlackBox) installed (Virtual Crew brings it along), Ctrl+F12 writes a report
+that holds your rig and what you did in the editor. Attach it when you report a problem.
 
 ## Building from source
 

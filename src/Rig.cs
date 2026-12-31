@@ -29,10 +29,25 @@ namespace ShipBuilder
 #endif
         private readonly List<GameObject> mounts = new List<GameObject>();
         private readonly List<Mesh> meshes = new List<Mesh>();
+        /// <summary>How many sails the ship's own bowsprits take, while ours stand in for them.</summary>
+        private readonly Dictionary<Mast, int> roomOnStock = new Dictionary<Mast, int>();
 
         /// <summary>A stock mast, fitted or not, to show where things are in the ship and in the copy people walk on.</summary>
         internal static Mast Reference(BoatRefs ship) =>
-            ship.GetComponentsInChildren<Mast>(true).First(m => m.walkColMast && IsUpright(m) && !m.GetComponent<BuiltMast>());
+            ship.GetComponentsInChildren<Mast>(true).First(IsReference);
+
+        private static bool IsReference(Mast mast) => mast.walkColMast && IsUpright(mast) && !mast.GetComponent<BuiltMast>();
+
+        /// <summary>Rowing boats have no mast, and some boats of other mods can't be refitted at all.</summary>
+        public static bool CanHave(BoatRefs ship) => ship && ship.masts != null && ship.GetComponent<SaveableBoatCustomization>()
+            && ship.GetComponent<BoatCustomParts>() && ship.GetComponentsInChildren<Mast>(true).Any(IsReference);
+
+        /// <summary>All of the copy of her that people walk on. On some ships the masts are in a group of their own in it.</summary>
+        internal static Transform WalkedCopy(BoatRefs ship)
+        {
+            Transform mast = Reference(ship).walkColMast;
+            return ship.walkCol && mast.IsChildOf(ship.walkCol) ? ship.walkCol : mast.parent;
+        }
 
         public static bool IsUpright(Mast mast) => !mast.onlyStaysails && !mast.onlySquareSails;
 
@@ -82,7 +97,7 @@ namespace ShipBuilder
             if (Layout.FromStock)
                 data.sails.AddRange(Layout.Spars().SelectMany(m => m.Sails.Select(s => new SaveSailData
                 {
-                    prefabIndex = s.Prefab, mastIndex = m.Template.Slot, installHeight = s.Height / ((m as MastSpec)?.Scale ?? 1f), sailColor = s.Color,
+                    prefabIndex = s.Prefab, mastIndex = m.Template.Slot, installHeight = s.Height / ((m as MastSpec)?.Scale ?? (m as SpritSpec)?.Scale ?? 1f), sailColor = s.Color,
                     minAngle = s.MinAngle, maxAngle = s.MaxAngle, health = 100f, scaleY = s.ScaleY, scaleZ = s.ScaleZ
                 })));
             if (Layout.FromStock)
@@ -158,6 +173,16 @@ namespace ShipBuilder
                 else
                     rig.AddStay(spec, upper, lower);
             }
+            foreach (SpritSpec spec in layout.Bowsprits)
+            {
+                Mast stock = spec.Template.Find();
+                if (!stock || !StockRig.IsFitted(ship, stock))
+                    Debug.LogWarning($"[Ship Builder] {ship.name}: {spec.Name} left out, it isn't fitted");
+                else if (spec.Slot < 0 || ship.masts[spec.Slot])
+                    Debug.LogError($"[Ship Builder] {ship.name}: {spec.Name} left out, slot {spec.Slot} is taken");
+                else
+                    rig.AddBowsprit(spec, stock);
+            }
         }
 
         /// <summary>Clears our parts away, so that the game can load the ship's customization afresh.</summary>
@@ -169,11 +194,16 @@ namespace ShipBuilder
                 refs.masts[mast.orderIndex] = null;
                 mast.reefWinch = mast.midAngleWinch = mast.leftAngleWinch = mast.rightAngleWinch = new GPButtonRopeWinch[0];
                 // They are only gone at the end of the frame, and must not be in the way of the new ones until then.
-                mast.walkColMast.gameObject.SetActive(false);
                 mast.gameObject.SetActive(false);
-                Destroy(mast.walkColMast.gameObject);
+                if (!(mast.GetComponent<BuiltMast>().Spec is SpritSpec)) // that one is the ship's own
+                {
+                    mast.walkColMast.gameObject.SetActive(false);
+                    Destroy(mast.walkColMast.gameObject);
+                }
                 Destroy(mast.gameObject);
             }
+            foreach (KeyValuePair<Mast, int> sprit in roomOnStock.Where(s => s.Key))
+                sprit.Key.maxSails = sprit.Value;
             foreach (GameObject mount in mounts)
             {
                 mount.SetActive(false);
@@ -401,6 +431,47 @@ namespace ShipBuilder
             return mast;
         }
 
+        // ---- Bowsprits ----
+
+        /// <summary>
+        /// Nothing to see: a mast of ours in the very place of the ship's own bowsprit, which stays. It only keeps the sails
+        /// and their winches, as our masts do.
+        /// </summary>
+        private void AddBowsprit(SpritSpec spec, Mast stock)
+        {
+            if (stock.sails != null)
+                stock.RemoveAllSails();
+            roomOnStock[stock] = stock.maxSails;
+            stock.maxSails = 0; // or the yard's own menu could hang another sail there
+            float scale = stock.transform.lossyScale.z;
+            GameObject made = MakeSpar(spec, stock.transform.position, stock.transform.rotation);
+            var mast = made.AddComponent<Mast>();
+            mast.onlySquareSails = true;
+            mast.mastHeight = stock.mastHeight * scale;
+            mast.extraBottomHeight = stock.extraBottomHeight * scale;
+            mast.mastCols = stock.mastCols;
+            // Shipyard Expansion's have no such object, and then the game doesn't look what a sail there runs into.
+            mast.walkColMast = stock.walkColMast;
+            if (!mast.walkColMast)
+            {
+                mast.walkColMast = MakeTwinObject(spec, stock.transform.position, stock.transform.rotation).transform;
+                mounts.Add(mast.walkColMast.gameObject);
+            }
+            Complete(mast, spec, 0f, stock.transform.InverseTransformPoint(stock.mastReefAtt[0].position) * scale);
+            BoatPartOption part = StockRig.PartOf(stock);
+            mast.GetComponent<BuiltMast>().OwnPart = part && part.walkColObject ? part.walkColObject.transform : null;
+        }
+
+        /// <summary>What there is to see of one of our masts, stays or bowsprits.</summary>
+        internal static GameObject ModelOf(Mast mast)
+        {
+            Transform model = mast.transform.Find("model");
+            if (model)
+                return model.gameObject;
+            Mast stock = mast.GetComponent<BuiltMast>().Spec.Template?.Find();
+            return stock ? stock.gameObject : mast.gameObject;
+        }
+
         /// <summary>
         /// The part people walk into, and the sails' swing is measured against. It takes its size from its mesh and stays
         /// at scale 1: the game puts the swing check inside it, and only leaves out this very object as an obstacle, so
@@ -481,10 +552,16 @@ namespace ShipBuilder
 
         private const float FittingReach = 1f;
 
-        public static float MastLength(Mast template) => -template.GetComponent<MeshFilter>().sharedMesh.bounds.min.z;
+        /// <summary>Some bowsprits have their model elsewhere.</summary>
+        private static bool HasModel(Mast template) => template.GetComponent<MeshFilter>() && template.GetComponent<MeshFilter>().sharedMesh;
+
+        public static float MastLength(Mast template) =>
+            HasModel(template) ? -template.GetComponent<MeshFilter>().sharedMesh.bounds.min.z : template.mastHeight;
 
         public static float MastRadius(Mast template)
         {
+            if (!HasModel(template))
+                return 0.1f;
             Vector3 extents = template.GetComponent<MeshFilter>().sharedMesh.bounds.extents;
             return Mathf.Min(extents.x, extents.y);
         }
@@ -499,8 +576,10 @@ namespace ShipBuilder
                          c => c is Sail || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
                 if (part)
                     DestroyImmediate(part.gameObject);
-            foreach (MonoBehaviour script in copy.GetComponents<MonoBehaviour>())
-                DestroyImmediate(script);
+            // The switchers move a rope's end between a mast and its topmast, and ours has neither.
+            foreach (MonoBehaviour script in copy.GetComponents<MonoBehaviour>().Concat(copy.GetComponentsInChildren<RopeAttAutoSwitcher>(true)).ToList())
+                if (script)
+                    DestroyImmediate(script);
             if (!keepFittings)
                 foreach (MeshFilter fitting in copy.GetComponentsInChildren<MeshFilter>(true).ToList())
                     if (fitting && fitting.transform != copy.transform && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))

@@ -17,6 +17,7 @@ namespace ShipBuilder
             if (!rig)
                 return true;
             List<Problem> errors = EditSession.Check(ShipLayout.FromJson(rig.Snapshot()), new GameCatalog(), new Hull(ship)).Where(p => p.Error).ToList();
+            RigReport.Note(errors.Count == 0 ? "confirmed" : "Confirm held back: " + errors[0]);
             if (errors.Count == 0)
                 return true;
             NotificationUi.instance.ShowNotification("Her rig isn't finished:\n" + errors[0].Whole + (errors.Count > 1 ? $"\nand {errors.Count - 1} more" : ""));
@@ -32,15 +33,21 @@ namespace ShipBuilder
     {
         private static bool Prefix(ShipyardSailColChecker __instance, Collider other, Sail ___sail)
         {
-            // Swing limits, at other angles, are taken as they are.
-            if (other.isTrigger || !__instance.checking || __instance.currentAngle != 0 || !___sail)
+            if (other.isTrigger || !__instance.checking || !___sail)
                 return true;
             var mast = ___sail.GetComponentInParent<BuiltMast>();
-            if (!mast || !(mast.Spec is MastSpec spec) || !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || !lines.Spec.AsCame)
+            if (mast && mast.OwnPart && other.transform.IsChildOf(mast.OwnPart))
+                return false;
+            // Swing limits, at other angles, are taken as they are.
+            if (__instance.currentAngle != 0)
+                return true;
+            if (!mast || mast.Spec is StaySpec || mast.Spec is MastSpec spec && !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || !lines.Spec.AsCame)
                 return true;
             return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m => other.transform.IsChildOf(m.walkColMast)
-                && (m.GetComponent<BuiltMast>().Spec is MastSpec near ? !near.KeepFittings : !((StaySpec)m.GetComponent<BuiltMast>().Spec).AsCame));
+                && HasMoved(m.GetComponent<BuiltMast>().Spec));
         }
+
+        private static bool HasMoved(SparSpec spar) => spar is MastSpec mast ? !mast.KeepFittings : spar is StaySpec stay && !stay.AsCame;
     }
 
     /// <summary>The yard goes by the band the stock mast had. On ours sails may hang to its foot, and LayoutRules see to that.</summary>
@@ -117,11 +124,5 @@ namespace ShipBuilder
     {
         /// <summary>Letting go of the button must still get through, or the camera would never stop turning.</summary>
         private static bool Prefix() => !(EditorWindow.HasMouse && Input.GetMouseButtonDown(0));
-    }
-
-    [HarmonyPatch(typeof(BoatCamera), "UpdateZoom")]
-    internal static class KeepCameraDistance
-    {
-        private static bool Prefix() => !EditorWindow.HasMouse;
     }
 }

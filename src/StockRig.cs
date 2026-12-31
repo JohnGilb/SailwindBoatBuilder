@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -7,12 +8,12 @@ namespace ShipBuilder
     /// <summary>Writes a ship's stock rig down as a layout, so that building it gives the same ship.</summary>
     public static class StockRig
     {
-        /// <summary>Why this ship can't be converted yet, or null.</summary>
-        public static string Obstacle(BoatRefs ship)
-        {
-            Mast held = ship.masts.FirstOrDefault(m => m && m.gameObject.activeSelf && m.onlySquareSails && m.sails.Count > 0);
-            return held ? "there is a sail on " + held.name + "; sails on bowsprits can't be converted yet" : null;
-        }
+        /// <summary>Why this ship's rig can't be copied, or null.</summary>
+        public static string Obstacle(BoatRefs ship) =>
+            ship.masts.Any(m => m && m.gameObject.activeSelf && !m.onlySquareSails && !m.GetComponent<BuiltMast>() && !HasMesh(m))
+                ? "her masts are made as part of her hull, so they can't be taken off or copied" : null;
+
+        private static bool HasMesh(Mast mast) => mast.GetComponent<MeshFilter>() && mast.GetComponent<MeshFilter>().sharedMesh;
 
         public static ShipLayout Capture(BoatRefs ship)
         {
@@ -24,7 +25,42 @@ namespace ShipBuilder
                 layout.Masts.Add(CaptureMast(ship.transform, mast));
             foreach (Mast stay in ship.masts.Where(m => m && m.gameObject.activeSelf && m.onlyStaysails))
                 layout.Stays.Add(CaptureStay(ship.transform, stay, layout));
+            layout.Bowsprits.AddRange(Bowsprits(ship).Select(b => CaptureBowsprit(ship, b)));
             return layout;
+        }
+
+        /// <summary>The fitted bowsprits that take a sail.</summary>
+        public static IEnumerable<Mast> Bowsprits(BoatRefs ship) => ship.GetComponentsInChildren<Mast>(true).Where(m =>
+            m.onlySquareSails && !m.GetComponent<BuiltMast>() && m.mastReefAtt != null && m.mastReefAtt.Length > 0 && m.mastReefAtt[0]
+            && m.reefWinch != null && m.reefWinch.Length > 0 && IsFitted(ship, m));
+
+        /// <summary>The part one orders to have this bowsprit: itself, what it is in, or what brings it along. Or null.</summary>
+        public static BoatPartOption PartOf(Mast sprit)
+        {
+            BoatPartOption around = sprit.GetComponentsInParent<BoatPartOption>(true).FirstOrDefault();
+            return around ? around : sprit.GetComponentsInParent<BoatRefs>(true)[0].GetComponentsInChildren<BoatPartOption>(true).FirstOrDefault(o =>
+                o.childMast == sprit || o.childOptions != null && o.childOptions.Contains(sprit.gameObject));
+        }
+
+        /// <summary>Whether a part is on the ship now. She may herself be switched off, as ships far away are.</summary>
+        public static bool IsFitted(BoatRefs ship, Mast part)
+        {
+            for (Transform at = part.transform; at && at != ship.transform; at = at.parent)
+                if (!at.gameObject.activeSelf)
+                    return false;
+            return true;
+        }
+
+        public static SpritSpec CaptureBowsprit(BoatRefs ship, Mast sprit)
+        {
+            var spec = new SpritSpec
+            {
+                Name = NameFor(sprit), Template = new MastRef(sprit), Scale = sprit.transform.lossyScale.z,
+                At = ship.transform.InverseTransformPoint(sprit.transform.position)
+            };
+            if (sprit.sails != null)
+                CaptureSails(ship.transform, sprit, spec, spec.Scale);
+            return spec;
         }
 
         private static MastSpec CaptureMast(Transform ship, Mast mast)
@@ -68,7 +104,9 @@ namespace ShipBuilder
         private static float Distance(MastSpec mast, Vector3 point)
         {
             Mast stock = mast.Template.Find();
-            return StayMath.DistanceToMast(mast, Rig.MastLength(stock), point);
+            // Some have a pole above what counts as their top, and stays are made fast to that.
+            float pole = Mathf.Max(0f, stock.GetComponent<MeshFilter>().sharedMesh.bounds.max.z);
+            return StayMath.DistanceToMast(mast, Rig.MastLength(stock) + pole, point);
         }
 
         private static void CaptureSails(Transform ship, Mast mast, SparSpec spec, float scale)

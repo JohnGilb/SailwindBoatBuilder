@@ -69,6 +69,7 @@ namespace ShipBuilder
             }
             var editor = host.AddComponent<EditorWindow>();
             DebugKeys.Install(host, plugin.Config);
+            RigReport.Install(host, plugin.Config);
             if (open)
             {
                 var resumed = new EditSession(GameState.currentShipyard);

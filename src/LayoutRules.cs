@@ -53,7 +53,8 @@ namespace ShipBuilder
                     if (catalog.Sail(sail.Prefab)?.Staysail == true)
                         Error(mast, catalog.Sail(sail.Prefab).Name + " belongs on a stay", sail);
                 if (hull != null && !Stands(mast))
-                    Error(mast, hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "stands in the air" : "doesn't stand on the ship");
+                    Error(mast, !hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "doesn't stand on the ship"
+                        : mast.Foot.y < hull.DeepestFoot - FootReach ? "goes out through her bottom" : "stands in the air");
                 if (stock != null)
                     CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
             }
@@ -89,6 +90,20 @@ namespace ShipBuilder
                         found.Add(new Problem { Error = true, Spar = stay, Text = "crosses", Other = other });
             }
 
+            foreach (SpritSpec sprit in layout.Bowsprits.Where(b => b.Sails.Count > 0))
+            {
+                MastInfo stock = catalog.Mast(sprit.Template);
+                if (stock == null || hull != null && !hull.IsFitted(sprit.Template))
+                {
+                    Error(sprit, "isn't fitted, but has a sail");
+                    continue;
+                }
+                foreach (SailSpec sail in sprit.Sails)
+                    if (catalog.Sail(sail.Prefab)?.Square == false)
+                        Error(sprit, catalog.Sail(sail.Prefab).Name + " doesn't fit there: a bowsprit only takes squares", sail);
+                CheckHeights(sprit, stock.Band * sprit.Scale, stock.Below * sprit.Scale);
+            }
+
             var winches = new List<KeyValuePair<Need, WinchSpec>>();
             foreach (SparSpec spar in spars)
             {
@@ -110,6 +125,16 @@ namespace ShipBuilder
                 for (int j = i + 1; j < winches.Count; j++)
                     if ((winches[i].Value.Position - winches[j].Value.Position).magnitude < WinchRoom)
                         Error(winches[i].Key.Spar, $"two winches are in the same place ({NameOf(winches[i].Key.Line)}, {NameOf(winches[j].Key.Line)})", winches[i].Value, winches[j].Value);
+            if (hull != null)
+                foreach (KeyValuePair<Need, WinchSpec> winch in winches)
+                {
+                    string name = catalog.Sail(winch.Key.Sail.Prefab).Name + "'s " + NameOf(winch.Key.Line) + " winch ";
+                    if (!hull.HoldsWinch(winch.Value.Position)
+                        && !layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && LayoutEdits.IsOn(m, stock, winch.Value.Position)))
+                        Error(winch.Key.Spar, name + "hangs in mid-air", winch.Value);
+                    else if (!WinchSpots.InReach(hull, winch.Value.Position))
+                        Advice(winch.Key.Spar, name + "is out of reach");
+                }
             if (spars.All(s => s.Sails.Count == 0))
                 Advice(null, "she has no sails");
             return found;
@@ -122,7 +147,7 @@ namespace ShipBuilder
                     if (info == null)
                         Error(spar, "sail " + sail.Prefab + " isn't in the game");
                     else if (sail.Height > band + Slack)
-                        Error(spar, info.Name + " is higher than the " + (spar is StaySpec ? "stay" : "mast"), sail);
+                        Error(spar, info.Name + " is higher than the " + (spar is StaySpec ? "stay" : spar is SpritSpec ? "bowsprit" : "mast"), sail);
                     else if (sail.Height - info.Height * sail.ScaleY < -Slack - reach)
                         Error(spar, info.Name + " is too tall to hang there", sail);
                 }
@@ -133,9 +158,21 @@ namespace ShipBuilder
             }
 
             bool Stands(MastSpec mast) =>
-                hull.Surfaces(mast.Foot.x, mast.Foot.z).Any(y => Mathf.Abs(y - mast.Foot.y) <= FootReach)
+                StandsOnShip(mast, hull, catalog)
                 || layout.Masts.Any(o => o != mast && catalog.Mast(o.Template) != null
                                          && LayoutEdits.IsOn(o, catalog.Mast(o.Template), mast.Foot));
+        }
+
+        /// <summary>
+        /// On something, or down through a deck: on many ships there is no collider under the foot of a mast that goes down to
+        /// the keel. It may go no deeper than her builders' own do.
+        /// </summary>
+        public static bool StandsOnShip(MastSpec mast, IHull hull, IRigCatalog catalog)
+        {
+            List<float> surfaces = hull.Surfaces(mast.Foot.x, mast.Foot.z);
+            float half = (catalog.Mast(mast.Template)?.Length ?? 0f) * mast.Scale / 2f;
+            return surfaces.Any(y => Mathf.Abs(y - mast.Foot.y) <= FootReach)
+                   || mast.Foot.y >= hull.DeepestFoot - FootReach && surfaces.Any(y => y > mast.Foot.y && y < mast.Foot.y + half);
         }
 
         /// <summary>As the game has it: they may not even touch, but a gaff sail and a square share a mast.</summary>

@@ -15,11 +15,13 @@ namespace ShipBuilder
 
         private readonly BoatRefs ship;
         private readonly Mast reference;
+        private readonly Transform walked;
 
         public Hull(BoatRefs ship)
         {
             this.ship = ship;
             reference = Rig.Reference(ship);
+            walked = Rig.WalkedCopy(ship);
         }
 
         private Vector3 ToWalk(Vector3 at) =>
@@ -28,9 +30,9 @@ namespace ShipBuilder
         /// <summary>Masts don't count: their colliders come and go with the rig.</summary>
         private bool IsShip(Collider col, HashSet<Transform> masts)
         {
-            if (col.isTrigger || !col.transform.IsChildOf(reference.walkColMast.parent))
+            if (col.isTrigger || !col.transform.IsChildOf(walked))
                 return false;
-            for (Transform part = col.transform; part && part != reference.walkColMast.parent; part = part.parent)
+            for (Transform part = col.transform; part && part != walked; part = part.parent)
                 if (masts.Contains(part))
                     return false;
             return true;
@@ -38,6 +40,13 @@ namespace ShipBuilder
 
         private HashSet<Transform> MastTwins(System.Func<Mast, bool> which = null) =>
             new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast && (which == null || which(m))).Select(m => m.walkColMast));
+
+        private float? deepest;
+
+        public float DeepestFoot => deepest ?? (deepest = ship.GetComponentsInChildren<Mast>(true)
+            .Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && m.GetComponent<MeshFilter>() && m.GetComponent<MeshFilter>().sharedMesh)
+            .Select(m => ship.transform.InverseTransformPoint(m.transform.TransformPoint(Vector3.back * Rig.MastLength(m))).y)
+            .DefaultIfEmpty(0f).Min()).Value;
 
         public List<float> Surfaces(float x, float z)
         {
@@ -51,10 +60,52 @@ namespace ShipBuilder
         /// <summary>The first thing on the ship that a line of sight meets, apart from masts, or null.</summary>
         public Vector3? Hit(Vector3 from, Vector3 way)
         {
+            return Hit(from, way, out _);
+        }
+
+        /// <param name="normal">Which way the ship faces there: towards us.</param>
+        public Vector3? Hit(Vector3 from, Vector3 way, out Vector3 normal)
+        {
             Vector3 start = ToWalk(from), along = (ToWalk(from + way) - start).normalized;
             HashSet<Transform> masts = MastTwins();
-            RaycastHit[] hits = Physics.RaycastAll(start, along, 200f, ~0, QueryTriggerInteraction.Ignore).Where(h => IsShip(h.collider, masts)).ToArray();
-            return hits.Length == 0 ? (Vector3?)null : from + way * hits.Min(h => h.distance);
+            RaycastHit[] hits = Physics.RaycastAll(start, along, 200f, ~0, QueryTriggerInteraction.Ignore).Where(h => IsShip(h.collider, masts))
+                .OrderBy(h => h.distance).ToArray();
+            normal = Vector3.up;
+            if (hits.Length == 0)
+                return null;
+            normal = ship.transform.InverseTransformDirection(
+                reference.transform.TransformDirection(reference.walkColMast.InverseTransformDirection(hits[0].normal)));
+            if (Vector3.Dot(normal, way) > 0f)
+                normal = -normal;
+            return from + way * hits[0].distance;
+        }
+
+        /// <summary>How far along a line of sight the ship begins, her masts too, or null. All in the scene's frame.</summary>
+        public float? Sight(Ray ray)
+        {
+            Vector3 from = ship.transform.InverseTransformPoint(ray.origin), way = ship.transform.InverseTransformDirection(ray.direction);
+            Vector3 start = ToWalk(from), along = (ToWalk(from + way) - start).normalized;
+            var none = new HashSet<Transform>();
+            float nearest = Physics.RaycastAll(start, along, 200f, ~0, QueryTriggerInteraction.Ignore).Where(h => IsShip(h.collider, none))
+                .Select(h => h.distance).DefaultIfEmpty(float.MaxValue).Min();
+            return nearest < float.MaxValue ? nearest : (float?)null;
+        }
+
+        public bool HoldsWinch(Vector3 point)
+        {
+            const float reach = 0.2f, same = 0.05f, mastReach = 0.6f;
+            HashSet<Transform> twins = MastTwins();
+            if (Physics.OverlapSphere(ToWalk(point), reach).Any(c => IsShip(c, twins)))
+                return true;
+            // Her builders hung a few on things without a collider. Those that were on a mast don't count, as it may be gone.
+            Mast[] stock = ship.GetComponentsInChildren<Mast>(true).Where(m => !m.GetComponent<BuiltMast>()).ToArray();
+            return stock.Any(m => new[] { WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Port, WinchSpec.List.Starboard }
+                       .Any(l => (WinchSpec.ListOf(m, l) ?? new GPButtonRopeWinch[0]).Any(w => w && (ship.transform.InverseTransformPoint(w.transform.position) - point).magnitude < same)))
+                   && !stock.Where(Rig.IsUpright).Any(m =>
+                   {
+                       Vector3 at = m.transform.InverseTransformPoint(ship.transform.TransformPoint(point)) * m.transform.lossyScale.z;
+                       return new Vector2(at.x, at.y).magnitude < mastReach;
+                   });
         }
 
         /// <summary>
@@ -131,6 +182,20 @@ namespace ShipBuilder
             return StayMath.CantCarry(upper, lower) == null;
         });
 
+        public bool IsFitted(MastRef part)
+        {
+            Mast mast = part.Find();
+            return mast && mast.transform.IsChildOf(ship.transform) && StockRig.IsFitted(ship, mast);
+        }
+
+        public List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List line)
+        {
+            Mast stock = mast.Find();
+            GPButtonRopeWinch[] list = stock ? WinchSpec.ListOf(stock, line) : null;
+            return list == null ? new List<WinchSpec>()
+                : Enumerable.Range(0, list.Length).Where(i => list[i]).Select(i => StockRig.Winch(ship.transform, stock, line, i)).ToList();
+        }
+
         public List<WinchSpec> Winches(WinchSpec.List line)
         {
             var found = new List<WinchSpec>();
@@ -173,6 +238,8 @@ namespace ShipBuilder
         public static string NameOf(Mast mast)
         {
             var option = mast.GetComponent<BoatPartOption>();
+            if (!option && mast.onlySquareSails && !mast.GetComponent<BuiltMast>())
+                option = StockRig.PartOf(mast);
             return option && !string.IsNullOrEmpty(option.optionName) ? option.optionName : mast.name;
         }
 

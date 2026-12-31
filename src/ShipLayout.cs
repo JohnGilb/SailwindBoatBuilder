@@ -23,9 +23,11 @@ namespace ShipBuilder
         public bool FromStock;
         public List<MastSpec> Masts = new List<MastSpec>();
         public List<StaySpec> Stays = new List<StaySpec>();
+        /// <summary>Those that are fitted and can carry a sail, with or without one.</summary>
+        public List<SpritSpec> Bowsprits = new List<SpritSpec>();
 
         /// <summary>Everything that carries sails.</summary>
-        public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>());
+        public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>()).Concat(Bowsprits.Cast<SparSpec>());
 
         public string ToJson()
         {
@@ -51,7 +53,7 @@ namespace ShipBuilder
         /// negative zero (the same angle) loses its sign.
         /// </summary>
         public string Outline() => string.Join("\n", Spars().Select(m => $"{m.Slot} {m.Name} {m.Template?.Name}: " + string.Join(", ",
-            m.Sails.Select(s => $"{s.Prefab} {s.Halyard != null}{s.Middle != null}{s.Port != null}{s.Starboard != null}").ToArray())).ToArray());
+            m.Sails.Select(s => $"{s.Prefab} " + (s.Halyard != null ? "H" : "-") + (s.Middle != null ? "M" : "-") + (s.Port != null ? "P" : "-") + (s.Starboard != null ? "S" : "-")).ToArray())).ToArray());
     }
 
     /// <summary>A stock mast to copy, on any ship.</summary>
@@ -87,13 +89,14 @@ namespace ShipBuilder
             // change when a mod is updated.
             Mast[] named = Resources.FindObjectsOfTypeAll<BoatRefs>()
                 .Where(b => b.gameObject.scene.IsValid() && b.GetComponent<SaveableObject>() && b.GetComponent<SaveableObject>().sceneIndex == Ship)
+                .OrderBy(b => b.masts != null && b.masts.Any(m => m) ? 0 : 1) // there is a second brig, never used, with the same number
                 .SelectMany(b => b.GetComponentsInChildren<Mast>(true))
                 .Where(m => m.name == Name && !m.GetComponent<BuiltMast>()).ToArray();
             return named.FirstOrDefault(m => m.orderIndex == Slot) ?? named.FirstOrDefault();
         }
     }
 
-    /// <summary>A mast or a stay. The game treats both as masts.</summary>
+    /// <summary>A mast, a stay or a bowsprit. The game treats all of them as masts.</summary>
     public abstract class SparSpec
     {
         /// <summary>Unique on the ship, and never changed: Virtual Crew knows sails by it, and stays hold on to it.</summary>
@@ -131,6 +134,17 @@ namespace ShipBuilder
         public float Radius = 0.03f;
         /// <summary>Runs as it did on her stock rig, so it may go on touching what it touched there.</summary>
         public bool AsCame;
+    }
+
+    /// <summary>
+    /// A bowsprit that takes a square sail. It is a fitting of the hull, chosen in the yard's own menu, so it stays where it
+    /// is; only its sails and their winches are ours. Its template is the ship's own bowsprit.
+    /// </summary>
+    public class SpritSpec : SparSpec
+    {
+        /// <summary>Where it holds its sails, to find winches near it.</summary>
+        public Vector3 At;
+        public float Scale = 1f;
     }
 
     /// <summary>A point that moves with what it is on.</summary>
@@ -178,6 +192,17 @@ namespace ShipBuilder
                 default: return Starboard;
             }
         }
+
+        public void SetWinch(WinchSpec.List line, WinchSpec winch)
+        {
+            switch (line)
+            {
+                case WinchSpec.List.Halyard: Halyard = winch; break;
+                case WinchSpec.List.Middle: Middle = winch; break;
+                case WinchSpec.List.Port: Port = winch; break;
+                default: Starboard = winch; break;
+            }
+        }
     }
 
     public class PointSpec
@@ -221,15 +246,18 @@ namespace ShipBuilder
         /// <summary>The same winch on the other side of the centreline.</summary>
         public WinchSpec Mirror() => At(new Vector3(-Position.x, Position.y, Position.z), new Vector3(Angles.x, -Angles.y, -Angles.z));
 
-        /// <summary>This winch on a mast. Steps are 45 degrees, from 0 at the bow, clockwise from above.</summary>
+        /// <summary>This winch on a mast.</summary>
+        /// <param name="degrees">Round the mast, from 0 at the bow, clockwise from above.</param>
         /// <param name="along">Metres up the mast from its foot.</param>
         /// <param name="radius">Of the mast there.</param>
-        public WinchSpec OnMast(MastSpec mast, float radius, int step, float along)
+        /// <param name="keepTurn">Its own turn stays, as far as it can. Else it is upright.</param>
+        public WinchSpec OnMast(MastSpec mast, float radius, float degrees, float along, bool keepTurn = false)
         {
-            float angle = step * 45f * Mathf.Deg2Rad;
+            float angle = degrees * Mathf.Deg2Rad;
             var outward = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+            Vector3 faces = StayMath.Turned(mast.Lean, outward);
             return At(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * along + outward * (radius + 0.08f)),
-                LayoutEdits.Facing(StayMath.Turned(mast.Lean, outward)));
+                keepTurn ? LayoutEdits.Facing(faces, Angles) : LayoutEdits.Facing(faces));
         }
     }
 }

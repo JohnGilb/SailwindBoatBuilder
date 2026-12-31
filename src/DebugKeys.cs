@@ -10,7 +10,8 @@ namespace ShipBuilder
 {
     /// <summary>
     /// Shortcuts for setting up a playtest: numpad 1 puts the player at the Gold Rock shipyard, 2 puts the small dhow in its
-    /// berth, 3 gives 100,000 of its coins. They change the running game like any other play does, so a save keeps it.
+    /// berth, 3 gives 100,000 of its coins. They change the running game like any other play does, so a save keeps it. Off unless
+    /// the player turns them on in the settings, which works at once.
     /// </summary>
     public class DebugKeys : MonoBehaviour
     {
@@ -19,23 +20,20 @@ namespace ShipBuilder
         /// <summary>The island's buildings are only loaded once the player is near.</summary>
         private const float LoadPatience = 60f;
 
+        private ConfigEntry<bool> allowed;
         private bool busy;
 
-        public static void Install(GameObject on, ConfigFile config)
-        {
-#if DEBUG
-            const bool byDefault = true;
-#else
-            const bool byDefault = false;
-#endif
-            if (config.Bind("Debug", "Playtest keys", byDefault,
-                    "Numpad 1: go to the Gold Rock shipyard. Numpad 2: bring the small dhow there. Numpad 3: 100,000 Al'Ankh Lions.").Value)
-                on.AddComponent<DebugKeys>();
-        }
+        /// <summary>
+        /// The setting had another name while debug builds had it on. A new one, or it would stay on where it was saved.
+        /// </summary>
+        public static void Install(GameObject on, ConfigFile config) =>
+            on.AddComponent<DebugKeys>().allowed = config.Bind("Playtest", "Debug hotkeys", false,
+                "For testing only: these change the running game, and saving keeps it. Numpad 1: go to the Gold Rock shipyard. "
+                + "Numpad 2: bring the small dhow there. Numpad 3: get 100,000 Al'Ankh Lions.");
 
         private void Update()
         {
-            if (!GameState.playing || GameState.currentlyLoading)
+            if (!allowed.Value || !GameState.playing || GameState.currentlyLoading)
                 return;
             if (Input.GetKeyDown(KeyCode.Keypad3))
                 GiveCoins();

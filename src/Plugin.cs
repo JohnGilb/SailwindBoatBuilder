@@ -6,15 +6,18 @@ using HarmonyLib;
 namespace ShipBuilder
 {
     /// <summary>Installs the hooks and the editor. Ships are only changed from the editor, or if their save says so.</summary>
-    [BepInPlugin(Id, "Ship Builder", "0.0.1")]
+    [BepInDependency("com.johngilb.blackbox", BepInDependency.DependencyFlags.SoftDependency)] // for problem reports
+    [BepInPlugin(Id, "Ship Builder", Version)]
     public class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.zorkinian.shipbuilder";
+        public const string Version = "0.1.0";
 
         private const int Tries = 3;
 
         private void Awake()
         {
+            RigReport.Install(gameObject, Config); // first, to report it if the rest fails
             try
             {
                 Install(Id);
@@ -24,6 +27,7 @@ namespace ShipBuilder
                 // Half of the hooks would be worse than none: they keep our rigs out of the game's own save.
                 new Harmony(Id).UnpatchSelf();
                 Logger.LogError("Ship Builder is off, as it couldn't hook into the game. Restarting may help. " + e);
+                RigReport.Note("off, as it couldn't hook into the game: " + e);
                 return;
             }
             gameObject.AddComponent<EditorWindow>();

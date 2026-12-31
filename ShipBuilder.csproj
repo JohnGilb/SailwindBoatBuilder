@@ -6,7 +6,7 @@
     <AssemblyName Condition="'$(BuildName)' != ''">$(BuildName)</AssemblyName>
     <AssemblyName Condition="'$(BuildName)' == ''">ShipBuilder</AssemblyName>
     <RootNamespace>ShipBuilder</RootNamespace>
-    <Version>0.0.1</Version>
+    <Version>0.1.0</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
     <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
@@ -19,6 +19,8 @@
     <Reference Include="BepInEx"><HintPath>$(SailwindDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(SailwindDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <!-- The game's own GameInput is in there. -->
+    <Reference Include="Oculus.VR"><HintPath>$(ManagedDir)\Oculus.VR.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Runtime.Serialization" />

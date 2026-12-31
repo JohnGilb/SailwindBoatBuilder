@@ -23,7 +23,7 @@ namespace ShipBuilder
                 Name = "built main", Template = main, Foot = new Vector3(0f, 1.09f, forward),
                 Lean = new Vector3(rake, 0f, 0f), Turn = turn, Scale = scale, KeepFittings = fittings
             };
-            WinchSpec Halyard(int step) => new WinchSpec { Mast = mizzen }.OnMast(mast, Rig.MastRadius(main.Find()) * scale, step, 1.1f);
+            WinchSpec Halyard(int step) => new WinchSpec { Mast = mizzen }.OnMast(mast, Rig.MastRadius(main.Find()) * scale, step * 45f, 1.1f);
             WinchSpec middle = WinchSpec.Facing(mizzen, WinchSpec.List.Middle, new Vector3(-1.3f, 2f, -0.6f), Vector3.up);
             WinchSpec starboard = WinchSpec.Facing(mizzen, WinchSpec.List.Starboard, new Vector3(1.5f, 2.1f, 0.6f), Vector3.right);
             WinchSpec port = starboard.Mirror();

@@ -1,6 +1,6 @@
 # Development
 
-- `ShipLayout` is what gets saved: masts, stays, sails and winches, as JSON in the game's save.
+- `ShipLayout` is what gets saved: masts, stays, bowsprits, sails and winches, as JSON in the game's save.
 - `StockRig` writes a ship's stock rig down as a layout.
 - `Rig` builds a layout on a ship and hides her stock rig. `Rig.Convert`, `Rig.Install` and `Remove` are the ways in and out.
 - `BuiltMast` keeps winches by sail and lays them out the way the game reads them.
@@ -11,6 +11,9 @@
   `IHull`, which `Hull` answers from the copy of her that people walk on.
 - `EditSession` is a Captain at work in a yard, with undo; `EditorWindow` shows it. `YardPatches` hold back Confirm and keep the
   mouse to our window. `ExpansionLook` carries what Shipyard Expansion lets one change on a sail.
+- `WinchSpots` finds where a winch goes when one points at the ship, and `CloserYardCamera` lets one get close enough to see it.
+- `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
+  in that mod's repository: change it there and copy it over.
 - `Records` ties layouts to the game's customization records and to the save.
 - `RigPatches` holds the hooks.
 - `Proof` has fixed rigs for the kakam.
@@ -34,5 +37,4 @@ Debug builds can replace a running one: build with `-p:BuildName=ShipBuilderL2`,
 | Numpad 2 | Brings the small dhow to its berth (go there first, so that the yard is loaded) |
 | Numpad 3 | Gives you 100,000 Al'Ankh Lions |
 
-They really change the running game, so a save keeps it. Debug builds have them on, release builds off; the setting is
-`Playtest keys` in `BepInEx/config/com.zorkinian.shipbuilder.cfg`.
+They really change the running game, so a save keeps it. They are off until one switches on `Debug hotkeys` under `Playtest` in `BepInEx/config/com.zorkinian.shipbuilder.cfg`.

@@ -14,7 +14,7 @@ namespace ShipBuilder
         private const float ChestHeight = 1.1f, Headroom = 1.7f;
 
         /// <summary>Two winches closer than this look like one.</summary>
-        private const float Room = 0.14f;
+        internal const float Room = 0.14f;
 
         /// <summary>Between winches on deck, so that each can be got at.</summary>
         private const float DeckRoom = 0.3f;
@@ -26,21 +26,50 @@ namespace ShipBuilder
         public static int PlaceRest(ShipLayout layout, IRigCatalog catalog, IHull hull)
         {
             int left = 0;
-            foreach (KeyValuePair<MastSpec, List<Need>> mast in WinchNeeds.ByMast(layout, catalog))
-                foreach (Need need in mast.Value.Where(n => !n.Met))
+            foreach (KeyValuePair<SparSpec, List<Need>> spar in WinchNeeds.ByMast(layout, catalog))
+                foreach (Need need in spar.Value.Where(n => !n.Met))
                 {
                     if (need.Met) // placed with its partner
                         continue;
+                    var sprit = spar.Key as SpritSpec;
+                    if (sprit != null && PlaceAsBuilt(layout, need, sprit, catalog, hull))
+                        continue;
+                    // The nearest mast has to do for a bowsprit whose own places are taken.
+                    MastSpec mast = spar.Key as MastSpec ?? layout.Masts.OrderBy(m => Mathf.Abs(m.Foot.z - sprit.At.z)).FirstOrDefault();
+                    float z = sprit?.At.z ?? mast.Foot.z;
                     if (need.Line == WinchSpec.List.Halyard)
-                        need.Sail.Halyard = Ring(layout, mast.Key, catalog, hull);
+                        need.Sail.Halyard = mast == null ? null : Ring(layout, mast, catalog, hull);
                     else if (need.Line == WinchSpec.List.Middle)
-                        need.Sail.Middle = OnDeck(layout, WinchSpec.List.Middle, new Vector3(0f, 0f, mast.Key.Foot.z - 6f), hull);
+                        need.Sail.Middle = OnDeck(layout, WinchSpec.List.Middle, new Vector3(0f, 0f, z - 6f), hull);
                     else
-                        PlacePair(layout, need, mast.Key, catalog, hull);
+                        PlacePair(layout, need, z, catalog, hull);
                     if (!need.Met)
                         left++;
                 }
             return left;
+        }
+
+        /// <summary>Where the bowsprit's own winches are, if there is still something there to hold them.</summary>
+        private static bool PlaceAsBuilt(ShipLayout layout, Need need, SpritSpec sprit, IRigCatalog catalog, IHull hull)
+        {
+            bool sheet = need.Line == WinchSpec.List.Port || need.Line == WinchSpec.List.Starboard;
+            WinchSpec winch = Free(need.Line);
+            if (winch == null || !sheet)
+            {
+                if (winch != null)
+                    need.Sail.SetWinch(need.Line, winch);
+                return winch != null;
+            }
+            WinchSpec.List across = need.Line == WinchSpec.List.Port ? WinchSpec.List.Starboard : WinchSpec.List.Port;
+            WinchSpec other = need.Sail.Winch(across) ?? Free(across);
+            if (other == null)
+                return false;
+            need.Sail.SetWinch(need.Line, winch);
+            need.Sail.SetWinch(across, other);
+            return true;
+
+            WinchSpec Free(WinchSpec.List line) => hull.WinchesOf(sprit.Template, line).FirstOrDefault(w => IsFree(layout, w.Position, Room)
+                && (hull.HoldsWinch(w.Position) || layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && LayoutEdits.IsOn(m, stock, w.Position))));
         }
 
         private static WinchSpec Ring(ShipLayout layout, MastSpec mast, IRigCatalog catalog, IHull hull)
@@ -54,7 +83,7 @@ namespace ShipBuilder
             for (int row = 0; row < 4; row++)
                 foreach (int step in Steps)
                 {
-                    WinchSpec winch = model.OnMast(mast, stock.Radius * mast.Scale, step, deck - mast.Foot.y + ChestHeight + row * 0.35f);
+                    WinchSpec winch = model.OnMast(mast, stock.Radius * mast.Scale, step * 45f, deck - mast.Foot.y + ChestHeight + row * 0.35f);
                     if (IsFree(layout, winch.Position, Room))
                         return winch;
                 }
@@ -64,7 +93,7 @@ namespace ShipBuilder
         /// <summary>A topmast's halyards are worked from the mast it stands on, down on deck.</summary>
         private static MastSpec OnDeck(ShipLayout layout, MastSpec mast, IRigCatalog catalog, IHull hull)
         {
-            while (!hull.Surfaces(mast.Foot.x, mast.Foot.z).Any(y => Mathf.Abs(y - mast.Foot.y) <= LayoutRules.FootReach)
+            while (!LayoutRules.StandsOnShip(mast, hull, catalog)
                    && LayoutEdits.Below(layout, mast, catalog) is MastSpec below)
                 mast = below;
             return mast;
@@ -92,14 +121,14 @@ namespace ShipBuilder
             return null;
         }
 
-        private static void PlacePair(ShipLayout layout, Need need, MastSpec mast, IRigCatalog catalog, IHull hull)
+        private static void PlacePair(ShipLayout layout, Need need, float z, IRigCatalog catalog, IHull hull)
         {
             SailSpec sail = need.Sail;
             WinchSpec there = sail.Port ?? sail.Starboard;
             if (there == null)
             {
                 float behind = catalog.Sail(sail.Prefab).Staysail ? 3f : 5f;
-                there = OnDeck(layout, WinchSpec.List.Starboard, new Vector3(2f, 0f, mast.Foot.z - behind), hull);
+                there = OnDeck(layout, WinchSpec.List.Starboard, new Vector3(2f, 0f, z - behind), hull);
                 if (there == null)
                     return;
                 if (there.Position.x > 0f) sail.Starboard = there; else sail.Port = there;

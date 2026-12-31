@@ -22,6 +22,8 @@ namespace ShipBuilder
         public float Mass;
         /// <summary>Where a halyard passes it, unless the sail says otherwise. From the top, in its own frame.</summary>
         public Vector3 HalyardPoint;
+        /// <summary>Of a bowsprit: what people walk into there. Its sails hang before it and touch it.</summary>
+        public Transform OwnPart;
         public readonly List<GPButtonRopeWinch> Winches = new List<GPButtonRopeWinch>();
         public readonly Dictionary<GameObject, Lines> BySail = new Dictionary<GameObject, Lines>();
 

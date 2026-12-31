@@ -70,9 +70,11 @@ namespace ShipBuilder
             {
                 Debug.LogError($"[Ship Builder] {ship.name}: can't read her layout, keeping it as it is: {e.Message}");
                 Unread[index] = json;
+                RigReport.Note(ship.name + ": unreadable layout kept: " + e.Message);
                 return;
             }
             Rig.Build(ship, layout);
+            RigReport.Note(ship.name + ": rig put on from a record");
         }
     }
 

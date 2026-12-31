@@ -16,6 +16,20 @@ namespace ShipBuilder.Tests
         /// <summary>There was a bowsprit from 12 m to 15 m.</summary>
         public Hold HoldAt(Vector3 point) => point.z > 15f ? Hold.MidAir : point.z > 12f ? Hold.NotFitted : Hold.Firm;
 
+        /// <summary>Something is everywhere up to the roof.</summary>
+        public bool HoldsWinch(Vector3 point) => Mathf.Abs(point.x) <= 2f && point.y < 3.6f;
+
+        public float DeepestFoot => -2f;
+
+        public bool Fitted = true;
+        public bool IsFitted(MastRef part) => Fitted;
+
+        /// <summary>The bowsprit has a halyard and a pair of sheets.</summary>
+        public List<WinchSpec> WinchesOf(MastRef mast, Line line) => mast.Name != "bowsprit" || line == Line.Middle ? new List<WinchSpec>() : new List<WinchSpec>
+        {
+            new WinchSpec { From = line, Position = new Vector3(line == Line.Halyard ? 0f : line == Line.Port ? -1f : 1f, 1.1f, 8f), Angles = new Vector3(-90f, 180f, 0f) }
+        };
+
         public List<WinchSpec> Winches(Line line)
         {
             WinchSpec At(float x, float y, float z) => new WinchSpec { From = line, Position = new Vector3(x, y, z), Angles = new Vector3(-90f, 180f, 0f) };
@@ -155,6 +169,10 @@ namespace ShipBuilder.Tests
             Assert.AreEqual("", Stands());
             mast.Foot = new Vector3(0f, 2f, 0f);
             StringAssert.Contains("in the air", Stands());
+            mast.Foot = new Vector3(0f, -2f, 0f); // through the deck and down to the keel
+            Assert.AreEqual("", Stands());
+            mast.Foot = new Vector3(0f, -3f, 0f);
+            StringAssert.Contains("through her bottom", Stands());
             mast.Foot = new Vector3(3f, 1f, 0f);
             StringAssert.Contains("doesn't stand on the ship", Stands());
         }
@@ -185,7 +203,7 @@ namespace ShipBuilder.Tests
         [Test]
         public void SquaresOnATopmastTurnWithThoseBelow()
         {
-            MastSpec main = Make.Mast("main", 0f, Make.Gaff(9f), Make.Sail(Catalog.Square, 9f)), top = Make.Mast("top", 0f, Make.Sail(Catalog.Square, 9f));
+            MastSpec main = Make.Mast("main", 0f, Make.Sail(Catalog.Gaff, 9f), Make.Sail(Catalog.Square, 9f)), top = Make.Mast("top", 0f, Make.Sail(Catalog.Square, 9f));
             ShipLayout layout = Make.Layout(main, top);
             LayoutEdits.Stack(layout, top, main, Game);
             Place(layout);
@@ -261,6 +279,117 @@ namespace ShipBuilder.Tests
             Place(Make.Layout(Make.Mast("m", 0f, square)));
             Assert.AreSame(port, square.Port);
             LayoutEditsTests.AssertNear(new Vector3(1.5f, 2f, -1f), square.Starboard.Position);
+        }
+    }
+
+    /// <summary>A mast at z = 0 with its foot at 1 m, 12 m long and 15 cm thick.</summary>
+    public class WinchSpotsTests
+    {
+        private static readonly Catalog Game = new Catalog();
+        private static readonly WinchSpec Model = new WinchSpec { Angles = new Vector3(-90f, 180f, 0f) };
+
+        private static WinchSpec Pick(ShipLayout layout, Vector3 from, Vector3 to, Vector3? hull = null, Vector3 normal = default,
+            Line line = Line.Halyard, bool snap = true, params WinchSpec[] spots) =>
+            WinchSpots.Pick(layout, Game, from, (to - from).normalized, hull, normal, spots, Model, line, new WinchSpec[0], snap);
+
+        private static Vector3 Faces(WinchSpec winch) => StayMath.Turned(winch.Angles, Vector3.forward);
+
+        [Test]
+        public void SitsOnTheSideOfTheMastOneSees()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            WinchSpec winch = Pick(layout, new Vector3(10f, 2.4f, 1f), new Vector3(0f, 2.4f, 0f));
+            LayoutEditsTests.AssertNear(new Vector3(0.23f, 2.4f, 0f), winch.Position); // a little forward of abeam, snapped
+            LayoutEditsTests.AssertNear(Vector3.right, Faces(winch));
+            winch = Pick(layout, new Vector3(10f, 2.4f, 1f), new Vector3(0f, 2.4f, 0f), snap: false);
+            Assert.Greater(winch.Position.z, 0.01f);
+            Assert.AreEqual(0.23f, new Vector2(winch.Position.x, winch.Position.z).magnitude, 0.001f);
+        }
+
+        [Test]
+        public void TakesTheHeightOfWinchesNearby()
+        {
+            SailSpec gaff = Make.Gaff();
+            gaff.Halyard = new WinchSpec { Position = new Vector3(0f, 2.1f, -0.23f), Angles = LayoutEdits.Facing(Vector3.back) };
+            WinchSpec winch = Pick(Make.Layout(Make.Mast("m", 0f, gaff)), new Vector3(10f, 2.2f, 0f), new Vector3(0f, 2.2f, 0f));
+            Assert.AreEqual(2.1f, winch.Position.y, 0.001f);
+        }
+
+        [Test]
+        public void StandsOffTheDeckAndStraightensItself()
+        {
+            ShipLayout layout = Make.Layout();
+            var spot = new Vector3(0.1f, 1f, 4f);
+            Vector3 camber = new Vector3(0.1f, 1f, 0f).normalized;
+            WinchSpec winch = Pick(layout, new Vector3(0.1f, 9f, 4f), spot, spot, camber);
+            LayoutEditsTests.AssertNear(new Vector3(0f, 1.06f, 4f), winch.Position);
+            LayoutEditsTests.AssertNear(Vector3.up, Faces(winch));
+            Assert.AreEqual(0.1f, Pick(layout, new Vector3(0.1f, 9f, 4f), spot, spot, camber, Line.Port).Position.x, 0.001f); // a sheet stays on its side
+            LayoutEditsTests.AssertNear(camber, Faces(Pick(layout, new Vector3(0.1f, 9f, 4f), spot, spot, camber, snap: false)));
+            Vector3 wall = new Vector3(-1f, 0.1f, 0.1f).normalized;
+            LayoutEditsTests.AssertNear(Vector3.left, Faces(Pick(layout, new Vector3(-9f, 1f, 4f), spot, spot, wall)));
+        }
+
+        [Test]
+        public void SnapsToWhereHerBuildersPutThemUnlessTaken()
+        {
+            var spot = new WinchSpec { Position = new Vector3(1.8f, 2f, -3f), Angles = LayoutEdits.Facing(Vector3.left) };
+            Vector3 from = new Vector3(1.7f, 9f, -3f), deck = new Vector3(1.7f, 1f, -3f);
+            LayoutEditsTests.AssertNear(spot.Position, Pick(Make.Layout(), from, deck, deck, Vector3.up, Line.Port, true, spot).Position);
+            SailSpec jib = Make.Jib();
+            jib.Port.Position = spot.Position;
+            Assert.AreEqual(1.06f, Pick(Make.Layout(Make.Mast("m", 5f, jib)), from, deck, deck, Vector3.up, Line.Port, true, spot).Position.y, 0.001f);
+        }
+
+        [Test]
+        public void NothingToMountItOn() => Assert.IsNull(Pick(Make.Layout(Make.Mast("m", 0f)), new Vector3(9f, 2f, 5f), new Vector3(0f, 2f, 5f)));
+
+        [Test]
+        public void SheetsMoveAsAPair()
+        {
+            SailSpec square = Make.Sail(Catalog.Square, 9f, Line.Halyard, Line.Port, Line.Starboard);
+            WinchSpec old = square.Starboard, winch = Model.At(new Vector3(-1f, 1f, 2f), new Vector3(0f, 90f, 45f));
+            WinchSpots.Put(square, Line.Port, winch, false);
+            Assert.AreSame(old, square.Starboard);
+            WinchSpots.Put(square, Line.Port, winch, true);
+            LayoutEditsTests.AssertNear(new Vector3(1f, 1f, 2f), square.Starboard.Position);
+            LayoutEditsTests.AssertNear(Vector3.left, Faces(square.Starboard));
+        }
+
+        [Test]
+        public void LinesTradePlacesButNotWinches()
+        {
+            SailSpec gaff = Make.Gaff();
+            gaff.Halyard.Index = 3;
+            Vector3 halyard = gaff.Halyard.Position, sheet = gaff.Middle.Position;
+            WinchSpots.Swap(new Need { Sail = gaff, Line = Line.Halyard }, new Need { Sail = gaff, Line = Line.Middle });
+            Assert.AreEqual(sheet, gaff.Halyard.Position);
+            Assert.AreEqual(halyard, gaff.Middle.Position);
+            Assert.AreEqual(3, gaff.Halyard.Index);
+        }
+
+        [Test]
+        public void TurnIsKeptWhenTheMastMoves()
+        {
+            SailSpec gaff = Make.Gaff();
+            MastSpec mast = Make.Mast("m", 0f, gaff);
+            gaff.Halyard = new WinchSpec { Position = new Vector3(0f, 2.1f, -0.23f), Angles = new Vector3(0f, 180f, 90f) };
+            LayoutEdits.Place(Make.Layout(mast), mast, Game, new Vector3(0f, 1f, 5f), new Vector3(10f, 0f, 0f), 0f, 1f);
+            Assert.AreEqual(90f, gaff.Halyard.Angles.z, 0.01f);
+        }
+
+        [Test]
+        public void WinchesNeedSomethingToHoldThemAndSomeoneToWorkThem()
+        {
+            MastSpec mast = Make.Mast("m", 0f, Make.Gaff());
+            string[] Winches() => LayoutRules.Check(Make.Layout(mast), Game, new Hull()).Where(p => p.Text.Contains("winch")).Select(p => p.ToString()).ToArray();
+            mast.Sails[0].Halyard.Position = new Vector3(0f, 2.1f, -0.23f);
+            mast.Sails[0].Middle.Position = new Vector3(1f, 1f, -4f);
+            Assert.IsEmpty(Winches());
+            mast.Sails[0].Halyard.Position.y = 8f; // up the mast
+            Assert.IsTrue(Winches().Single().Contains("out of reach"));
+            mast.Sails[0].Middle.Position.x = 5f;
+            Assert.IsTrue(Winches().Any(w => w.Contains("sheet winch hangs in mid-air")));
         }
     }
 

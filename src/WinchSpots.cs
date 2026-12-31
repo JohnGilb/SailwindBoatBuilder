@@ -1,0 +1,141 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>Where a winch goes when the Captain points somewhere. In the ship's frame.</summary>
+    public static class WinchSpots
+    {
+        /// <summary>From what a winch is mounted on to its origin, as on the stock ships.</summary>
+        public const float Gap = 0.06f;
+
+        private const float MastReach = 0.1f, MarkReach = 0.25f, Centre = 0.2f, SameHeight = 0.15f;
+
+        /// <param name="way">Where the mouse points, from there. Length 1.</param>
+        /// <param name="hull">The point of the ship under the mouse, or null, and which way the ship faces there.</param>
+        /// <param name="spots">Where her builders put such winches.</param>
+        /// <param name="model">The winch to put there. It keeps its turn as far as that goes.</param>
+        /// <param name="moving">Winches that will leave their places, so they aren't in the way.</param>
+        /// <returns>Null if there is nothing to mount it on.</returns>
+        public static WinchSpec Pick(ShipLayout layout, IRigCatalog catalog, Vector3 from, Vector3 way, Vector3? hull, Vector3 normal,
+            IEnumerable<WinchSpec> spots, WinchSpec model, WinchSpec.List line, ICollection<WinchSpec> moving, bool snap)
+        {
+            float nearest = float.MaxValue;
+            WinchSpec picked = null;
+            List<WinchSpec> others = LayoutEdits.Winches(layout).Where(w => !moving.Contains(w)).ToList();
+            if (hull != null)
+            {
+                nearest = Vector3.Dot(hull.Value - from, way);
+                Vector3 at = hull.Value, outward = snap ? Straight(normal) : normal.normalized;
+                if (snap && line != WinchSpec.List.Port && line != WinchSpec.List.Starboard && outward.y > 0.99f && Mathf.Abs(at.x) < Centre)
+                    at.x = 0f;
+                picked = model.At(at + outward * Gap, LayoutEdits.Facing(outward, model.Angles));
+            }
+            if (snap)
+            {
+                WinchSpec spot = spots.Where(s =>
+                {
+                    float ahead = Vector3.Dot(s.Position - from, way);
+                    return ahead > 0f && ahead < nearest + MarkReach && (s.Position - (from + way * ahead)).magnitude < MarkReach
+                           && others.All(w => (w.Position - s.Position).magnitude >= WinchPlacer.Room);
+                }).OrderBy(s => Vector3.Cross(s.Position - from, way).magnitude).FirstOrDefault();
+                if (spot != null)
+                {
+                    picked = model.At(spot.Position, spot.Angles);
+                    nearest = Vector3.Dot(spot.Position - from, way);
+                }
+            }
+            foreach (MastSpec mast in layout.Masts)
+            {
+                MastInfo stock = catalog.Mast(mast.Template);
+                if (stock == null || !StayEnds.Along(mast, stock.Length * mast.Scale, from, way, out float up, out float ahead, out float beside))
+                    continue;
+                float radius = stock.Radius * mast.Scale;
+                if (beside > radius + MastReach || ahead - radius > nearest)
+                    continue;
+                nearest = ahead - radius;
+                // The side of the mast that one sees there.
+                Vector3 axis = StayMath.Turned(mast.Lean, Vector3.up), off = from + way * ahead - (mast.Foot + axis * up);
+                Vector3 towards = -(way - axis * Vector3.Dot(way, axis)).normalized;
+                Vector3 side = StayMath.TurnedBack(mast.Lean, off + towards * Mathf.Sqrt(Mathf.Max(0f, radius * radius - beside * beside)));
+                float around = Mathf.Atan2(side.x, side.z) * Mathf.Rad2Deg;
+                if (snap)
+                {
+                    around = Mathf.Round(around / 45f) * 45f;
+                    float[] heights = others.Where(w => MastUnder(layout, catalog, w) == mast).Select(w => StayMath.OnMast(mast, w.Position).y * mast.Scale)
+                        .Where(h => Mathf.Abs(h - up) < SameHeight).OrderBy(h => Mathf.Abs(h - up)).Take(1).ToArray();
+                    if (heights.Length > 0)
+                        up = heights[0];
+                }
+                picked = model.OnMast(mast, radius, around, up, true);
+            }
+            return picked;
+        }
+
+        /// <summary>Decks are cambered and walls lean a little. Winches look better straight.</summary>
+        private static Vector3 Straight(Vector3 normal)
+        {
+            const float nearly = 15f;
+            normal = normal.normalized;
+            if (normal.y > Mathf.Cos(nearly * Mathf.Deg2Rad))
+                return Vector3.up;
+            if (Mathf.Abs(normal.y) > Mathf.Sin(nearly * Mathf.Deg2Rad))
+                return normal;
+            float yaw = Mathf.Atan2(normal.x, normal.z) * Mathf.Rad2Deg, step = Mathf.Round(yaw / 45f) * 45f;
+            if (Mathf.Abs(yaw - step) < nearly)
+                yaw = step;
+            return new Vector3(Mathf.Sin(yaw * Mathf.Deg2Rad), 0f, Mathf.Cos(yaw * Mathf.Deg2Rad));
+        }
+
+        /// <summary>The mast a winch is mounted on, or null. One on deck close to a mast isn't.</summary>
+        public static MastSpec MastUnder(ShipLayout layout, IRigCatalog catalog, WinchSpec winch) => layout.Masts.FirstOrDefault(m =>
+        {
+            if (!(catalog.Mast(m.Template) is MastInfo stock) || !LayoutEdits.IsOn(m, stock, winch.Position))
+                return false;
+            Vector3 at = StayMath.OnMast(m, winch.Position), faces = StayMath.TurnedBack(m.Lean, StayMath.Turned(winch.Angles, Vector3.forward));
+            return Vector3.Dot(new Vector3(at.x, 0f, at.z).normalized, faces) > 0.7f;
+        });
+
+        /// <summary>Which way round its mast a winch is, in degrees clockwise from the bow, and how far up.</summary>
+        public static void Around(MastSpec mast, WinchSpec winch, out float degrees, out float up)
+        {
+            Vector3 at = StayMath.OnMast(mast, winch.Position);
+            degrees = Mathf.Atan2(at.x, at.z) * Mathf.Rad2Deg;
+            up = at.y * mast.Scale;
+        }
+
+        /// <summary>Gives a line its winch. With pair, the sheet on the other side gets one opposite.</summary>
+        public static void Put(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair)
+        {
+            sail.SetWinch(line, winch);
+            if (!pair || line != WinchSpec.List.Port && line != WinchSpec.List.Starboard)
+                return;
+            WinchSpec.List other = line == WinchSpec.List.Port ? WinchSpec.List.Starboard : WinchSpec.List.Port;
+            WinchSpec opposite = winch.Mirror();
+            sail.SetWinch(other, (sail.Winch(other) ?? winch).At(opposite.Position, opposite.Angles));
+        }
+
+        /// <summary>Two lines trade places. Each keeps the kind of winch it has.</summary>
+        public static void Swap(Need one, Need other)
+        {
+            WinchSpec a = one.Winch, b = other.Winch;
+            one.Sail.SetWinch(one.Line, a.At(b.Position, b.Angles));
+            other.Sail.SetWinch(other.Line, b.At(a.Position, a.Angles));
+        }
+
+        /// <summary>Someone standing on some deck can work it.</summary>
+        public static bool InReach(IHull hull, Vector3 winch)
+        {
+            const float arm = 0.7f, highest = 2.2f, lowest = -0.4f;
+            for (int i = -1; i < 8; i++)
+            {
+                float angle = i * 45f * Mathf.Deg2Rad, away = i < 0 ? 0f : arm;
+                if (hull.Surfaces(winch.x + Mathf.Sin(angle) * away, winch.z + Mathf.Cos(angle) * away)
+                    .Any(y => winch.y - y < highest && winch.y - y > lowest))
+                    return true;
+            }
+            return false;
+        }
+    }
+}

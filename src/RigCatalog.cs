@@ -64,8 +64,20 @@ namespace ShipBuilder
         /// <summary>The heights of all surfaces at this place that one could stand on, in any order.</summary>
         List<float> Surfaces(float x, float z);
 
+        /// <summary>How far down her builders put a mast.</summary>
+        float DeepestFoot { get; }
+
         /// <summary>Whether a stay can be made fast here.</summary>
         Hold HoldAt(Vector3 point);
+
+        /// <summary>There is something here to mount a winch on, other than a mast.</summary>
+        bool HoldsWinch(Vector3 point);
+
+        /// <summary>Whether this part of hers is on her now.</summary>
+        bool IsFitted(MastRef part);
+
+        /// <summary>The winches her builders gave one mast, for one kind of line. All of them, wherever they are.</summary>
+        List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List line);
 
         /// <summary>Her own winches of one kind, where her builders put them, as far as there is something there to hold them.</summary>
         List<WinchSpec> Winches(WinchSpec.List line);

@@ -23,6 +23,8 @@ namespace ShipBuilder
         /// <summary>Goes up when Work is a new object.</summary>
         public int Generation { get; private set; }
         public bool FitWinches = true;
+        /// <summary>Port and starboard sheets are kept alike.</summary>
+        public bool Pairs = true;
         public List<Problem> Problems { get; private set; } = new List<Problem>();
         public string Failure { get; private set; }
 
@@ -31,7 +33,7 @@ namespace ShipBuilder
         private string fitted;
         private Rig rig;
         private string shown;
-        private bool touched;
+        private bool touched, adopting;
         private float nextLook;
         private readonly Stack<string> undo = new Stack<string>(), redo = new Stack<string>();
 
@@ -63,11 +65,11 @@ namespace ShipBuilder
         /// <summary>Why the ship can't be rebuilt right now, or null.</summary>
         public string Obstacle()
         {
-            if (Ship.GetComponent<Rigidbody>().velocity.magnitude > 0.5f)
-                return "she is still being hauled in";
-            string stock = StockRig.Obstacle(Ship);
+            string stock = rig ? null : StockRig.Obstacle(Ship);
             if (stock != null)
                 return stock;
+            if (Ship.GetComponent<Rigidbody>().velocity.magnitude > 0.5f)
+                return "she is still being hauled in";
             BoatCustomParts parts = Ship.GetComponent<BoatCustomParts>();
             int[] ordered = Yard.partsInstaller.GetCurrentOrder().orderedOptions;
             bool pending = Enumerable.Range(0, parts.availableParts.Count).Any(i => parts.availableParts[i].activeOption != ordered[i])
@@ -125,6 +127,7 @@ namespace ShipBuilder
             string before = shown;
             Show(Work);
             undo.Push(before);
+            RigReport.Note("changed");
             redo.Clear();
         });
 
@@ -141,6 +144,7 @@ namespace ShipBuilder
                 Show(ShipLayout.FromJson(from.Peek()));
                 from.Pop();
                 to.Push(now);
+                RigReport.Note(from == undo ? "undone" : "redone");
             });
         }
 
@@ -168,6 +172,7 @@ namespace ShipBuilder
             }
             catch
             {
+                RigReport.Note("rebuild failed, putting the last rig back");
                 rig = Rig.Rebuild(Ship, ShipLayout.FromJson(shown)); // rather than leave her half built
                 throw;
             }
@@ -202,6 +207,7 @@ namespace ShipBuilder
             catch (Exception e)
             {
                 Debug.LogException(e);
+                RigReport.Note(e.ToString());
                 Failure = $"Couldn't {what}: {e.Message}";
                 touched = false;
                 Look();
@@ -247,12 +253,15 @@ namespace ShipBuilder
         private void Sync()
         {
             nextLook = Time.unscaledTime + 0.5f;
+            if (AdoptBowsprits())
+                return;
             string now = rig.Snapshot(), fittings = Hull.Fitted();
             bool refitted = fittings != fitted;
             if (refitted) // the yard's own menu put a bowsprit on, say
             {
                 fitted = fittings;
                 stayPoints = Hull.StayPoints();
+                spots.Clear();
             }
             if (now == shown)
             {
@@ -264,6 +273,37 @@ namespace ShipBuilder
             Work = ShipLayout.FromJson(now);
             Problems = Check(Work, Catalog, Hull);
             Generation++;
+        }
+
+        /// <summary>
+        /// Bowsprits come and go by the yard's own menu, and older rigs don't have them. One that is taken off while there is
+        /// a sail on it stays in the layout, as an error.
+        /// </summary>
+        private bool AdoptBowsprits()
+        {
+            if (adopting) // showing the new layout asks again
+                return false;
+            List<Mast> fittedNow = StockRig.Bowsprits(Ship).ToList();
+            bool Is(SpritSpec spec, Mast mast) => spec.Template.Find() == mast;
+            List<Mast> fresh = fittedNow.Where(m => !rig.Layout.Bowsprits.Any(b => Is(b, m))).ToList();
+            bool gone = rig.Layout.Bowsprits.Any(b => b.Sails.Count == 0 && !fittedNow.Any(m => Is(b, m)));
+            bool back = rig.Layout.Bowsprits.Any(b => fittedNow.Any(m => Is(b, m)) != rig.Masts.Any(m => m.GetComponent<BuiltMast>().Spec == b));
+            if (fresh.Count == 0 && !gone && !back)
+                return false;
+            ShipLayout layout = ShipLayout.FromJson(rig.Snapshot());
+            layout.Bowsprits.RemoveAll(b => b.Sails.Count == 0 && !fittedNow.Any(m => Is(b, m)));
+            layout.Bowsprits.AddRange(fresh.Select(m => StockRig.CaptureBowsprit(Ship, m)));
+            shown = shown ?? layout.ToJson(); // to fall back on
+            adopting = true;
+            try
+            {
+                Show(layout);
+            }
+            finally
+            {
+                adopting = false;
+            }
+            return true;
         }
 
         public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull) =>
@@ -323,7 +363,7 @@ namespace ShipBuilder
                     var other = hit.GetComponent<Sail>();
                     Mast mast = rig.Masts.FirstOrDefault(m => hit.transform.IsChildOf(m.walkColMast));
                     if (other || mast)
-                        parts.UnionWith(Looks(other ? hit : mast.transform.Find("model").gameObject));
+                        parts.UnionWith(Looks(other ? hit : Rig.ModelOf(mast)));
                     else
                         parts.Add(hit);
                 }
@@ -339,7 +379,7 @@ namespace ShipBuilder
         private GameObject MastOf(SparSpec spec)
         {
             Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
-            return mast ? mast.transform.Find("model").gameObject : null;
+            return mast ? Rig.ModelOf(mast) : null;
         }
 
         private KeyValuePair<GameObject, BuiltMast.Lines> Hung(SailSpec sail)
@@ -455,6 +495,44 @@ namespace ShipBuilder
                 return !StayMath.Reversed(m) && (top - upper).magnitude < near && (bottom - lower).magnitude < near;
             });
             return stock ? new MastRef(stock) : null;
+        }
+
+        // ---- Winches ----
+
+        /// <summary>Where the winch of a line would go if the mouse let go of it here, or null.</summary>
+        public WinchSpec PickWinch(Ray mouse, Need need, bool snap)
+        {
+            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
+            WinchSpec model = need.Winch ?? Model(need.Line);
+            if (model == null)
+                return null;
+            var moving = new List<WinchSpec> { need.Winch };
+            if (Pairs && need.Line != WinchSpec.List.Halyard && need.Line != WinchSpec.List.Middle)
+                moving.AddRange(new[] { need.Sail.Port, need.Sail.Starboard });
+            Vector3? hull = Hull.Hit(from, way, out Vector3 normal);
+            return WinchSpots.Pick(Work, Catalog, from, way, hull, normal, Spots(need.Line), model, need.Line, moving, snap);
+        }
+
+        private readonly Dictionary<WinchSpec.List, List<WinchSpec>> spots = new Dictionary<WinchSpec.List, List<WinchSpec>>();
+
+        /// <summary>Where her builders put such winches. Those on masts are left out, as our masts stand where they like.</summary>
+        private List<WinchSpec> Spots(WinchSpec.List line)
+        {
+            if (!spots.TryGetValue(line, out List<WinchSpec> found))
+                spots[line] = found = Hull.Winches(line).Where(w => Hull.HoldsWinch(w.Position)).ToList();
+            return found;
+        }
+
+        private WinchSpec Model(WinchSpec.List line)
+        {
+            WinchSpec model = new[] { line, WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Starboard }.SelectMany(l => Hull.Winches(l)).FirstOrDefault();
+            return model?.At(model.Position, LayoutEdits.Facing(Vector3.up));
+        }
+
+        public void Put(Need need, WinchSpec winch)
+        {
+            WinchSpots.Put(need.Sail, need.Line, winch, Pairs);
+            Touch();
         }
 
         public void Move(MastSpec mast, float x, float z) =>
