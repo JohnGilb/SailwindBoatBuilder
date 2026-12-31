@@ -45,6 +45,8 @@ namespace ShipBuilder
         public float Radius;
         /// <summary>It has shrouds in the base game, whether they belong to it or to the hull.</summary>
         public bool Shrouds;
+        /// <summary>It has a crow's nest on it now, fitted by the yard.</summary>
+        public bool Nest;
         /// <summary>The scale it has on its own ship.</summary>
         public float Scale = 1f;
         public string Name;
@@ -150,7 +152,7 @@ namespace ShipBuilder
             float size = Rig.MastLength(mast) * mast.transform.lossyScale.z;
             // Some masts can't be ordered in the base game and have no price. This is about what the others cost.
             float price = part && part.basePrice > 0 ? part.basePrice : 8f * size * size;
-            return new MastInfo { Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
+            return new MastInfo { Nest = StockNest.IsOn(mast), Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
                 Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
         }
     }

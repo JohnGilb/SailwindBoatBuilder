@@ -53,7 +53,8 @@ namespace ShipBuilder
                 Down = Mathf.Min(0.3f, length * 0.05f),
                 Aft = Mathf.Round(Mathf.Clamp(length * 0.03f, 0.2f, 0.8f) * 20f) / 20f,
                 Apart = Mathf.Round(Mathf.Clamp(length * 0.045f, 0.3f, 1f) * 20f) / 20f,
-                Radius = Mathf.Clamp(length * 0.0015f, 0.015f, 0.035f)
+                Radius = Mathf.Clamp(length * 0.0015f, 0.015f, 0.035f),
+                Ratlines = mast.Nest != null // or nobody gets up there
             };
             return Settle(layout, mast, spec, catalog, hull) ? spec : null;
         }

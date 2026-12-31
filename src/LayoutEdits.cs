@@ -55,6 +55,7 @@ namespace ShipBuilder
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
                 : Winches(layout).Where(w => IsOn(before, stock, w.Position)).ToList();
 
+            mast.Nest = NestSpec.On(mast, stock); // the game's own is shaped for its place too
             mast.Foot = foot;
             mast.Lean = lean;
             mast.Turn = turn;
@@ -63,6 +64,11 @@ namespace ShipBuilder
             mast.KeepFittings = false;
 
             float grown = scale / before.Scale;
+            if (mast.Nest != null && Mathf.Abs(grown - 1f) > 0.001f)
+            {
+                mast.Nest.Size = Mathf.Clamp(mast.Nest.Size * grown, NestSpec.Smallest, NestSpec.Largest);
+                mast.Nest.Down *= grown;
+            }
             foreach (WinchSpec winch in fixedToIt)
             {
                 // Out from the mast by the same gap, however thick it is now. Its model turns, but winches stay put on it.

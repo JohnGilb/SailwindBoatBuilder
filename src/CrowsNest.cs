@@ -21,6 +21,9 @@ namespace ShipBuilder
         public float Labour => LabourOfOne * Size * Size * Size;
         public float Mass => MassOfOne * Size * Size * Size;
 
+        /// <summary>The one on this mast, also if it is the game's own.</summary>
+        public static NestSpec On(MastSpec mast, MastInfo stock) => mast.Nest ?? (mast.KeepFittings && stock?.Nest == true ? For(mast, stock) : null);
+
         /// <summary>One that fits this mast.</summary>
         public static NestSpec For(MastSpec mast, MastInfo stock)
         {
@@ -30,6 +33,23 @@ namespace ShipBuilder
             const float highest = 0.5f, room = 0.3f;
             float clear = stock == null ? float.MaxValue : mast.Sails.Select(s => stock.Band * mast.Scale - s.Height - room).DefaultIfEmpty(float.MaxValue).Min();
             return new NestSpec { Size = size, Down = Mathf.Max(highest, Mathf.Min(3.6f * size, clear)) };
+        }
+    }
+
+    /// <summary>The nests that the game's yard fits. The jong's are parts of her hull.</summary>
+    internal static class StockNest
+    {
+        private const int Jong = 70;
+
+        public static bool IsOn(Mast mast)
+        {
+            if (mast.GetComponentsInChildren<Transform>(true).Any(t => t != mast.transform && t.name.StartsWith("crows_nest") && t.gameObject.activeSelf))
+                return true;
+            var ship = mast.GetComponentInParent<BoatRefs>();
+            if (!ship || !ship.boatModel || ship.GetComponent<SaveableObject>().sceneIndex != Jong)
+                return false;
+            Transform nest = mast.name == "mast_main_1" ? ship.boatModel.Find("crows_nest_mid0") : mast.name == "mast_main_2" ? ship.boatModel.Find("crows_nest_mid1") : null;
+            return nest && nest.gameObject.activeSelf;
         }
     }
 
