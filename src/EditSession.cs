@@ -683,7 +683,7 @@ namespace ShipBuilder
         public void Move(FittingInfo fitting, float x, float z)
         {
             Vector3 at = FittingEdits.At(Work, fitting);
-            Place(fitting, FittingEdits.OnDeck(Hull, at, x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
+            Place(fitting, FittingEdits.OnDeck(Hull, Work.StoodAt(fitting.Key, at), x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
         }
 
         /// <summary>Slides it along the deck, its grip to where the mouse points.</summary>
@@ -693,7 +693,7 @@ namespace ShipBuilder
             if (!(Slide(stands + Vector3.up * grip, mouse) is Vector3 at))
                 return;
             float x = snap && Mathf.Abs(at.x) < 0.3f ? 0f : at.x;
-            if (FittingEdits.OnDeck(Hull, stands, x, at.z) is Vector3 deck)
+            if (FittingEdits.OnDeck(Hull, Work.StoodAt(fitting.Key, stands), x, at.z) is Vector3 deck)
                 Place(fitting, deck, FittingEdits.Turn(Work, fitting));
         }
 
@@ -762,7 +762,7 @@ namespace ShipBuilder
         }
 
         public void Move(MastSpec mast, float x, float z) =>
-            Place(mast, LayoutEdits.FollowDeck(Hull, mast.Foot, x, z), mast.Lean, mast.Turn, mast.Scale);
+            Place(mast, LayoutEdits.FollowDeck(Hull, Work.StoodAt(mast.Name, mast.Foot), x, z), mast.Lean, mast.Turn, mast.Scale);
 
         public void Place(MastSpec mast, Vector3 foot, Vector3 lean, float turn, float scale)
         {

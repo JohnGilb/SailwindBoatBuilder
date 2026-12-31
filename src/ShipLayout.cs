@@ -44,6 +44,12 @@ namespace ShipBuilder
             return (List<T>)found;
         }
 
+        /// <summary>
+        /// Where a part stood when the drag began. Its deck is looked for from there: from step to step, it could end up on
+        /// another one after crossing a break in the deck, also when it is brought back.
+        /// </summary>
+        public Vector3 StoodAt(string part, Vector3 now) => CarriedBy(part + " stood", () => new[] { now })[0];
+
         public string ToJson()
         {
             using (var stream = new MemoryStream())

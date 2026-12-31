@@ -55,6 +55,20 @@ namespace ShipBuilder.Tests
 
     public class LayoutEditsTests
     {
+        [Test]
+        public void DraggedOffTheRoofAndBackItIsOnTheRoofAgain()
+        {
+            var hull = new Hull();
+            ShipLayout layout = Make.Layout(Make.Mast("a", -6f));
+            MastSpec mast = layout.Masts[0];
+            mast.Foot = new Vector3(0f, 3.5f, -6f);
+            foreach (float z in new[] { -5.5f, -4f, 0f })
+                mast.Foot = LayoutEdits.FollowDeck(hull, layout.StoodAt("a", mast.Foot), 0f, z);
+            Assert.AreEqual(1f, mast.Foot.y, 0.001f);
+            mast.Foot = LayoutEdits.FollowDeck(hull, layout.StoodAt("a", mast.Foot), 0f, -6f);
+            Assert.AreEqual(3.5f, mast.Foot.y, 0.001f);
+        }
+
         private static readonly Catalog Game = new Catalog();
 
         [Test]
