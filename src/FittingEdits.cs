@@ -28,9 +28,8 @@ namespace ShipBuilder
             Vector3 AtHome(Vector3 point) => StayMath.Turned(new Vector3(0f, -wasTurn, 0f), point - was) + info.Home;
             bool IsOnIt(Vector3 point)
             {
-                Bounds box = info.Box;
-                box.Expand(2f * Around);
-                return box.Contains(AtHome(point));
+                Vector3 off = AtHome(point) - info.Box.center, half = info.Box.extents;
+                return Mathf.Abs(off.x) <= half.x + Around && Mathf.Abs(off.y) <= half.y + Around && Mathf.Abs(off.z) <= half.z + Around;
             }
             Vector3 Moved(Vector3 point) => at + StayMath.Turned(new Vector3(0f, turn - wasTurn, 0f), point - was);
 
