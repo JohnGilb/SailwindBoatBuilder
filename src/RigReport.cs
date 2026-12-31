@@ -20,6 +20,7 @@ namespace ShipBuilder
     public class RigReport : MonoBehaviour
     {
         private static BlackBoxClient.Buffer activity;
+        private static BlackBoxClient.Mod box;
 
         private EditorWindow window;
         private int reportFrame = -1;
@@ -35,7 +36,7 @@ namespace ShipBuilder
         public static void Install(GameObject on, ConfigFile config)
         {
             var report = on.AddComponent<RigReport>();
-            BlackBoxClient.Mod box = BlackBoxClient.Register(Plugin.Id);
+            box = BlackBoxClient.Register(Plugin.Id);
             activity = box.Buffer("activity.txt", 0.5, timestamps: true);
             box.IncludeConfig(config);
             box.OnReport(report.Begin);
@@ -43,6 +44,14 @@ namespace ShipBuilder
             box.AddFile("layouts.json", Layouts, inSessions: true);
             box.AddFile("layout-in-editor.json", () => report.Session?.Work?.ToJson(), inSessions: true);
             box.AddFile("rigs.txt", report.Rigs, inSessions: true);
+        }
+
+        /// <summary>Opens Black Box's window. Null if it did, otherwise what to tell the player.</summary>
+        public static string OpenWindow()
+        {
+            if (box == null || !box.Installed)
+                return "Reports are made by the mod Black Box, which isn't installed: github.com/JohnGilb/SailwindBlackBox";
+            return box.OpenWindow() ? null : "Black Box couldn't open its window. Try its key, Ctrl+F12 unless you changed it.";
         }
 
         /// <summary>A line in activity.txt.</summary>

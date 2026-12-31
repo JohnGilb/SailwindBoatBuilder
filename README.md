@@ -36,8 +36,8 @@ Not there yet: a price for what you build.
 
 ## If something goes wrong
 
-With [Black Box](https://github.com/JohnGilb/SailwindBlackBox) installed (Virtual Crew brings it along), Ctrl+F12 writes a report
-that holds your rig and what you did in the editor. Attach it when you report a problem.
+With [Black Box](https://github.com/JohnGilb/SailwindBlackBox) installed (Virtual Crew brings it along), press **Report issue** in the
+window, or Ctrl+F12 anywhere. The report holds your rig and what you did in the editor. Attach it when you report a problem.
 
 ## Building from source
 

@@ -43,6 +43,7 @@ namespace ShipBuilder
         private Grip dragging;
         private Vector2 scroll, listScroll;
         private Rect window, launcher;
+        private string noReport;
         private GameObject judged;
         private bool fit;
         private GUIStyle solid, solidText, wrapped, bad, good, handle;
@@ -50,6 +51,9 @@ namespace ShipBuilder
 
         private float Scale => Mathf.Max(1f, Screen.height / 900f);
         private Vector2 Mouse => new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y) / Scale;
+
+        /// <summary>Over our window or right below it, where Black Box's own reaches: a click there isn't meant for the ship.</summary>
+        private bool OverCorner => Mouse.x >= window.x && Mouse.y >= window.y;
 
         private void OnDestroy() => outlines.Clear();
 
@@ -100,9 +104,10 @@ namespace ShipBuilder
                 PointWinch();
             else
                 Drag();
-            if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Z))
+            bool command = Input.GetKey(KeyCode.LeftControl) && GUIUtility.keyboardControl == 0; // not while typing in a report's note
+            if (command && Input.GetKeyDown(KeyCode.Z))
                 Session.Undo();
-            if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Y))
+            if (command && Input.GetKeyDown(KeyCode.Y))
                 Session.Redo();
             if (Time.unscaledTime > nextErrors || seen != Session.Generation)
             {
@@ -195,7 +200,7 @@ namespace ShipBuilder
 
         private void Drag()
         {
-            if (Input.GetMouseButtonDown(0) && !window.Contains(Mouse))
+            if (Input.GetMouseButtonDown(0) && !OverCorner)
             {
                 dragging = HandleAt(Mouse);
                 if (dragging != null)
@@ -223,7 +228,7 @@ namespace ShipBuilder
                 else if (moved || (Mouse - dragStart).magnitude > 4f)
                 {
                     moved = true;
-                    if (!window.Contains(Mouse) && Session.PickWinch(MouseRay, need, Snap) is WinchSpec winch)
+                    if (!OverCorner && Session.PickWinch(MouseRay, need, Snap) is WinchSpec winch)
                         Session.Put(need, winch);
                 }
                 return;
@@ -251,7 +256,7 @@ namespace ShipBuilder
 
         private void Point()
         {
-            pointed = window.Contains(Mouse) ? null : Session.Pick(MouseRay, null, Snap);
+            pointed = OverCorner ? null : Session.Pick(MouseRay, null, Snap);
             if (pointed == null || !Input.GetMouseButtonDown(0))
                 return;
             if (start == null)
@@ -279,7 +284,7 @@ namespace ShipBuilder
                 StopPlacing();
                 return;
             }
-            pointedWinch = window.Contains(Mouse) ? null : Session.PickWinch(MouseRay, need, Snap);
+            pointedWinch = OverCorner ? null : Session.PickWinch(MouseRay, need, Snap);
             if (pointedWinch == null || !Input.GetMouseButtonDown(0))
                 return;
             Session.Put(need, pointedWinch);
@@ -348,6 +353,8 @@ namespace ShipBuilder
             GUI.matrix = Matrix4x4.Scale(new Vector3(Scale, Scale, 1f));
             GUI.depth = -10;
             MakeStyles();
+            if (Event.current.type == EventType.MouseDown) // one in a text field is used up before it comes here
+                GUIUtility.keyboardControl = 0;
             float right = Screen.width / Scale;
             if (!Open)
             {
@@ -372,9 +379,14 @@ namespace ShipBuilder
             GUILayout.BeginHorizontal();
             GUILayout.Label("<b>Ship Builder: " + MastTemplate.NameOf(Session.Ship) + "</b>", wrapped);
             GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Report issue", GUILayout.Width(96f)))
+                noReport = noReport == null ? RigReport.OpenWindow() : null; // a second press takes the message away
             if (GUILayout.Button("Hide", GUILayout.Width(56f)))
                 Open = false;
             GUILayout.EndHorizontal();
+
+            if (noReport != null)
+                GUILayout.Label(noReport, bad);
 
             if (Session.Failure != null)
                 GUILayout.Label(Session.Failure, bad);
