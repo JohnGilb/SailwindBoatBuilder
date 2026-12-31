@@ -7,6 +7,23 @@ namespace ShipBuilder
     /// <summary>The changes a Captain makes to a layout, with everything that has to come along.</summary>
     public static class LayoutEdits
     {
+        /// <summary>
+        /// Where the mouse takes a grip along the deck. Seen from low down it only goes fore and aft or across, whichever one
+        /// sees from the side. All in the ship's frame. Null if the mouse points away from it.
+        /// </summary>
+        public static Vector3? Slide(Vector3 grip, Vector3 eye, Vector3 way)
+        {
+            const float low = 0.2f;
+            Vector3 view = (grip - eye).normalized;
+            Vector3 across = Mathf.Abs(view.y) > low ? Vector3.up : Mathf.Abs(view.x) > Mathf.Abs(view.z) ? Vector3.right : Vector3.forward;
+            float along = Vector3.Dot(way, across);
+            float distance = Mathf.Abs(along) < 0.02f ? -1f : Vector3.Dot(grip - eye, across) / along;
+            if (distance <= 0f)
+                return null;
+            Vector3 at = eye + way * distance;
+            return new Vector3(at.x, grip.y, at.z);
+        }
+
         public const float SmallestMast = 0.5f, LargestMast = 1.5f, MostLean = 30f;
         public const float SmallestSail = 0.2f, LargestSail = 3f; // the game's own
 

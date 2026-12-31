@@ -322,6 +322,8 @@ namespace ShipBuilder
         // ---- Handles on the ship ----
 
         /// <summary>Something to take hold of: a mast or a stay, one end of a stay, or the winch of a line.</summary>
+        private const float MastGrip = 2.5f, FittingGrip = 1.7f;
+
         private class Grip
         {
             public string Spar, Label;
@@ -342,7 +344,7 @@ namespace ShipBuilder
                     yield return new Grip
                     {
                         Spar = work.Masts[i].Name, Label = (i + 1).ToString(),
-                        At = work.Masts[i].Foot + StayMath.Turned(work.Masts[i].Lean, Vector3.up * 2.5f)
+                        At = work.Masts[i].Foot + StayMath.Turned(work.Masts[i].Lean, Vector3.up * MastGrip)
                     };
             if (tab == Tab.Winches && !placing)
             {
@@ -356,7 +358,7 @@ namespace ShipBuilder
             }
             if (tab == Tab.Deck)
                 foreach (FittingInfo fitting in fittings)
-                    yield return new Grip { Fitting = fitting, Label = (fittings.IndexOf(fitting) + 1).ToString(), At = FittingEdits.At(work, fitting) + Vector3.up * 1.7f };
+                    yield return new Grip { Fitting = fitting, Label = (fittings.IndexOf(fitting) + 1).ToString(), At = FittingEdits.At(work, fitting) + Vector3.up * FittingGrip };
             if (tab != Tab.Stays)
                 yield break;
             StaySpec chosen = work.Stays.FirstOrDefault(s => s.Name == stayName);
@@ -451,7 +453,7 @@ namespace ShipBuilder
                 {
                     moved = true;
                     if (!OverCorner)
-                        Session.Drag(dragging.Fitting, MouseRay, Snap);
+                        Session.Drag(dragging.Fitting, FittingGrip, MouseRay, Snap);
                 }
                 return;
             }
@@ -462,7 +464,7 @@ namespace ShipBuilder
             {
                 moved = true;
                 if (spar is MastSpec mast)
-                    Session.Drag(mast, MouseRay, Snap);
+                    Session.Drag(mast, MastGrip, MouseRay, Snap);
                 else if (dragging.IsEnd && Session.Pick(MouseRay, (StaySpec)spar, Snap) is Anchor end)
                     Fasten((StaySpec)spar, dragging.IsFrom, end);
             }
@@ -717,7 +719,11 @@ namespace ShipBuilder
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Strip her bare")) Strip();
-            if (GUILayout.Button("Back to stock masts")) Session.GiveBackStock();
+            if (GUILayout.Button("Back to stock masts"))
+            {
+                yardErrors.Clear(); // they speak of parts that are gone
+                Session.GiveBackStock();
+            }
             GUILayout.EndHorizontal();
         }
 

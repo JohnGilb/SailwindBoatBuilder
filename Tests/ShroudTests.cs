@@ -42,6 +42,17 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void OneFromBeforeTheRuleDoesntUntilItIsChanged()
+        {
+            var hull = new Hull { Came = Make.Mast("m", 0f) };
+            bool Without(MastSpec mast) => ShroudEdits.Lacks(Make.Layout(mast), mast, new Shrouded(), hull);
+            Assert.IsFalse(Without(Make.Mast("m", 0f)));
+            Assert.IsTrue(Without(Make.Mast("m", 1f)));
+            hull.Came.Shrouds = new ShroudSpec(); // it had some and they were taken off
+            Assert.IsTrue(Without(Make.Mast("m", 0f)));
+        }
+
+        [Test]
         public void AShortOneDoesnt()
         {
             MastSpec mast = Make.Mast("m", 0f);

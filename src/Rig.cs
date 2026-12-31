@@ -184,6 +184,7 @@ namespace ShipBuilder
                 else
                     rig.AddBowsprit(spec, stock);
             }
+            Hull.RigChanged();
         }
 
         /// <summary>Puts each helm that can be moved where the layout says, or where it came.</summary>
@@ -224,6 +225,7 @@ namespace ShipBuilder
                 fitting.PutBack();
             foreach (GameObject part in hidden.Where(p => p))
                 part.SetActive(true);
+            Hull.RigChanged();
             DestroyImmediate(this);
         }
 

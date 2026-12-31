@@ -51,15 +51,29 @@ namespace ShipBuilder
             foreach (KeyValuePair<int, string> layout in Saved.Concat(Unread))
                 GameState.modData[Key + layout.Key] = layout.Value;
             foreach (Rig rig in Resources.FindObjectsOfTypeAll<Rig>().Where(r => !IsCopy(r)))
-                GameState.modData[Key + rig.GetComponent<SaveableObject>().sceneIndex] = rig.Snapshot();
+                try
+                {
+                    GameState.modData[Key + rig.GetComponent<SaveableObject>().sceneIndex] = rig.Snapshot();
+                }
+                catch (Exception e) // or the game would never save again until it is restarted
+                {
+                    Debug.LogError($"[Ship Builder] {rig.name}: can't save her rig: {e}");
+                    RigReport.Note(rig.name + ": rig not saved: " + e.Message);
+                }
         }
 
-        /// <summary>Whether it is on a copy that a mod made of a ship, which has a rig of her own.</summary>
-        private static bool IsCopy(Rig rig)
+        /// <summary>Whether it is on a copy that a mod made of a ship. The copy of a rig has no layout.</summary>
+        private static bool IsCopy(Component rig)
         {
+            if (rig is Rig built && built.Layout == null)
+                return true;
             SaveableObject real = MastRef.Registered(rig.GetComponent<SaveableObject>().sceneIndex);
-            return real && real.gameObject != rig.gameObject && real.GetComponent<Rig>();
+            return real && real.gameObject != rig.gameObject;
         }
+
+        /// <summary>The layout a record has, or null.</summary>
+        public static ShipLayout LayoutOf(SaveBoatCustomizationData data) =>
+            data != null && Layouts.TryGetValue(data, out string json) ? ShipLayout.FromJson(json) : null;
 
         /// <summary>After the game has loaded a record: put on the rig that belongs to it, if any.</summary>
         public static void Apply(BoatRefs ship, SaveBoatCustomizationData data)
@@ -67,6 +81,9 @@ namespace ShipBuilder
             int index = ship.GetComponent<SaveableObject>().sceneIndex;
             if (!Layouts.TryGetValue(data, out string json) && !Saved.TryGetValue(index, out json))
                 return;
+            bool loading = Saved.ContainsKey(index);
+            if (loading && IsCopy(ship))
+                return; // it is for the ship herself
             Saved.Remove(index);
             ShipLayout layout;
             try
@@ -81,8 +98,17 @@ namespace ShipBuilder
                 RigReport.Note(ship.name + ": unreadable layout kept: " + e.Message);
                 return;
             }
-            Rig.Build(ship, layout);
-            RigReport.Note(ship.name + ": rig put on from a record");
+            try
+            {
+                Rig.Build(ship, layout);
+                RigReport.Note(ship.name + ": rig put on from a record");
+            }
+            catch (Exception e) when (loading) // the ships after her must still load
+            {
+                Debug.LogError($"[Ship Builder] {ship.name}: her rig failed, keeping her layout as it is: {e}");
+                Unread[index] = json;
+                RigReport.Note(ship.name + ": rig failed: " + e.Message);
+            }
         }
     }
 

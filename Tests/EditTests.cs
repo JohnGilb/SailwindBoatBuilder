@@ -21,6 +21,9 @@ namespace ShipBuilder.Tests
 
         public float DeepestFoot => -2f;
 
+        public MastSpec Came;
+        public MastSpec AsSheCame(string mast) => Came?.Name == mast ? Came : null;
+
         public bool Fitted = true;
         public bool IsFitted(MastRef part) => Fitted;
 
@@ -53,6 +56,24 @@ namespace ShipBuilder.Tests
     public class LayoutEditsTests
     {
         private static readonly Catalog Game = new Catalog();
+
+        [Test]
+        public void AGripFollowsTheMouse()
+        {
+            var grip = new Vector3(0f, 3f, 2f);
+            // From above it goes along the deck, and doesn't jump when it is taken.
+            var above = new Vector3(8f, 11f, 2f);
+            Assert.AreEqual(0f, (LayoutEdits.Slide(grip, above, (grip - above).normalized).Value - grip).magnitude, 0.001f);
+            Assert.AreEqual(1f, LayoutEdits.Slide(grip, above, (grip + Vector3.right - above).normalized).Value.x, 0.001f);
+            // From abeam only fore and aft, whatever the mouse does up and down, and from ahead only across.
+            var abeam = new Vector3(15f, 3f, 2f);
+            Vector3 moved = LayoutEdits.Slide(grip, abeam, (grip + new Vector3(0f, 0.5f, 1f) - abeam).normalized).Value;
+            Assert.AreEqual(0f, (moved - new Vector3(0f, 3f, 3f)).magnitude, 0.001f);
+            var ahead = new Vector3(0f, 3.5f, 20f);
+            moved = LayoutEdits.Slide(grip, ahead, (grip + Vector3.right - ahead).normalized).Value;
+            Assert.AreEqual(0f, (moved - new Vector3(1f, 3f, 2f)).magnitude, 0.001f);
+            Assert.IsNull(LayoutEdits.Slide(grip, ahead, Vector3.forward)); // behind us
+        }
 
         [Test]
         public void ANewMastGoesInTheMiddleOfTheWidestGap()

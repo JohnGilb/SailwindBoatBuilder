@@ -31,6 +31,10 @@ namespace ShipBuilder
                 return false;
             if (!stock.Shrouds && mast.Scale <= stock.Scale + 0.001f)
                 return false;
+            // Built before there was this rule, and left alone since.
+            if (hull.AsSheCame(mast.Name) is MastSpec came && came.Shrouds == null && (came.Foot - mast.Foot).magnitude < 0.01f
+                && Vector3.Distance(came.Lean, mast.Lean) < 0.1f && Mathf.Abs(came.Scale - mast.Scale) < 0.001f)
+                return false;
             return mast.Foot.y + StayMath.Turned(mast.Lean, Vector3.up * stock.Length * mast.Scale).y - Deck(layout, mast, catalog, hull) > HighestWithout;
         }
 

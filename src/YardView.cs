@@ -25,11 +25,20 @@ namespace ShipBuilder
         private static Pose from, to, before, now;
         private static float flown;
         private static bool flying, known;
+        /// <summary>The game's own limit and tilt, for the outside view at sea.</summary>
+        private static MouseLook tipped;
+        private static float lowest, lookedUp;
         /// <summary>The view last gone to, as long as one hasn't moved the camera since.</summary>
         private static string at;
 
         internal static void Stop()
         {
+            if (tipped)
+            {
+                tipped.minimumY = lowest;
+                LookedUp(tipped) = lookedUp;
+                tipped = null;
+            }
             flying = known = false;
             at = null;
         }
@@ -77,6 +86,12 @@ namespace ShipBuilder
             root.eulerAngles = new Vector3(0f, now.Heading, 0f);
             if (look)
             {
+                if (!tipped)
+                {
+                    tipped = look;
+                    lowest = look.minimumY;
+                    lookedUp = LookedUp(look);
+                }
                 look.minimumY = Mathf.Min(look.minimumY, -Steepest); // or the first touch of the mouse would tip the view back up
                 LookedUp(look) = -now.Pitch; // it goes on from there
             }

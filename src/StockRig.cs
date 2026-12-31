@@ -114,6 +114,8 @@ namespace ShipBuilder
         private static float Distance(MastSpec mast, Vector3 point)
         {
             Mast stock = mast.Template.Find();
+            if (!stock)
+                return float.MaxValue; // its ship is missing
             // Some have a pole above what counts as their top, and stays are made fast to that.
             float pole = SparShape.Read(stock.gameObject, out SparShape shape) ? Mathf.Max(0f, shape.Above) : 0f;
             return StayMath.DistanceToMast(mast, Rig.MastLength(stock) + pole, point);

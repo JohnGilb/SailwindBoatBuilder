@@ -89,12 +89,24 @@ namespace ShipBuilder
         }
 
         private static readonly Dictionary<string, Mast> Found = new Dictionary<string, Mast>();
+        /// <summary>Those that aren't there, as a search goes through everything in the game, and when to look again.</summary>
+        private static readonly Dictionary<string, float> Missing = new Dictionary<string, float>();
 
         public Mast Find()
         {
             string key = Ship + "/" + Slot + "/" + Name;
-            if (!Found.TryGetValue(key, out Mast mast) || !mast)
-                Found[key] = mast = Search();
+            if (Found.TryGetValue(key, out Mast mast) && mast)
+                return mast;
+            if (Missing.TryGetValue(key, out float again) && Time.unscaledTime < again)
+                return null;
+            mast = Search();
+            if (mast)
+            {
+                Found[key] = mast;
+                Missing.Remove(key);
+            }
+            else
+                Missing[key] = Time.unscaledTime + 1f;
             return mast;
         }
 
@@ -131,6 +143,8 @@ namespace ShipBuilder
         /// </summary>
         public int Slot = -1;
         public MastRef Template;
+        /// <summary>Still as version 1 measured it, because the ship its template comes from was missing.</summary>
+        public bool OldMeasure;
         public List<SailSpec> Sails = new List<SailSpec>();
     }
 

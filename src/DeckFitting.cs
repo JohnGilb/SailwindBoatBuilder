@@ -173,8 +173,10 @@ namespace ShipBuilder
             foreach (MeshFilter mesh in parts.SelectMany(ShapesOf))
             {
                 Vector3 there = mast.walkColMast.TransformPoint(mast.transform.InverseTransformPoint(mesh.transform.position));
+                // While a save loads she may be far from the scene's middle, where places are only good to some centimetres.
+                float close = same + there.magnitude * 1e-6f;
                 foreach (MeshCollider shape in shapes)
-                    if (shape.sharedMesh.name == mesh.sharedMesh.name && (shape.transform.position - there).magnitude < same && !found.Contains(shape.transform))
+                    if (shape.sharedMesh.name == mesh.sharedMesh.name && (shape.transform.position - there).magnitude < close && !found.Contains(shape.transform))
                         found.Add(shape.transform);
             }
             // A part of a part goes along by itself.

@@ -39,15 +39,38 @@ namespace ShipBuilder
         }
 
         private HashSet<Transform> twins;
-        private int twinsOf = -1;
+        private int twinsOf = -1, twinsAt;
+        private static int rigs;
+
+        /// <summary>A rig went on or came off, so the masts are others.</summary>
+        internal static void RigChanged() => rigs++;
+
+        /// <summary>The masts as she came into the yard, if she had a built rig then.</summary>
+        private ShipLayout came;
+        private bool cameKnown;
+
+        public MastSpec AsSheCame(string mast)
+        {
+            Shipyard yard = GameState.currentShipyard;
+            if (!cameKnown && yard && yard.GetCurrentBoat() == ship.gameObject)
+            {
+                came = Records.LayoutOf(OriginalData(yard));
+                cameKnown = true;
+            }
+            return came?.Masts.FirstOrDefault(m => m.Name == mast);
+        }
+
+        private static readonly HarmonyLib.AccessTools.FieldRef<Shipyard, SaveBoatCustomizationData> OriginalData =
+            HarmonyLib.AccessTools.FieldRefAccess<Shipyard, SaveBoatCustomizationData>("originalData");
 
         /// <summary>Those of all masts are asked for hundreds of times when shrouds are fitted.</summary>
         private HashSet<Transform> MastTwins()
         {
-            if (twinsOf != Time.frameCount)
+            if (twinsOf != Time.frameCount || twinsAt != rigs)
             {
                 twins = MastTwins(m => true);
                 twinsOf = Time.frameCount;
+                twinsAt = rigs;
             }
             return twins;
         }

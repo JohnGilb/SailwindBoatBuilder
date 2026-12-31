@@ -86,6 +86,9 @@ namespace ShipBuilder
         /// <summary>Her helms that can be moved and are on her now.</summary>
         List<FittingInfo> Fittings();
 
+        /// <summary>That mast as it was when she came into the yard, or null.</summary>
+        MastSpec AsSheCame(string mast);
+
         /// <summary>As Surfaces, but without the fittings that can be moved, as they shouldn't stand on themselves.</summary>
         List<float> Floors(float x, float z);
 

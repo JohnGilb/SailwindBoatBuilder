@@ -566,14 +566,14 @@ namespace ShipBuilder
                     Ship.transform.rotation * Quaternion.Euler(spec.Angles));
         }
 
-        /// <summary>Slides a mast along the deck to where the mouse points.</summary>
-        public void Drag(MastSpec mast, Ray mouse, bool snap)
+        /// <summary>Slides a mast along the deck, its grip to where the mouse points.</summary>
+        /// <param name="grip">How far up the mast that is.</param>
+        public void Drag(MastSpec mast, float grip, Ray mouse, bool snap)
         {
-            var level = new Plane(Ship.transform.up, Ship.transform.TransformPoint(mast.Foot));
-            if (!level.Raycast(mouse, out float distance))
+            Vector3 up = StayMath.Turned(mast.Lean, Vector3.up * grip);
+            if (!(Slide(mast.Foot + up, mouse) is Vector3 at))
                 return;
-            Vector3 at = Ship.transform.InverseTransformPoint(mouse.GetPoint(distance));
-            float x = Mathf.Clamp(at.x, -Beam, Beam), z = Mathf.Clamp(at.z, Stern, Bow);
+            float x = Mathf.Clamp(at.x - up.x, -Beam, Beam), z = Mathf.Clamp(at.z - up.z, Stern, Bow);
             if (snap && Mathf.Abs(x) < 0.3f)
                 x = 0f;
             Move(mast, x, z);
@@ -596,16 +596,19 @@ namespace ShipBuilder
             Place(fitting, FittingEdits.OnDeck(Hull, at, x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
         }
 
-        /// <summary>To the deck the mouse points at.</summary>
-        public void Drag(FittingInfo fitting, Ray mouse, bool snap)
+        /// <summary>Slides it along the deck, its grip to where the mouse points.</summary>
+        public void Drag(FittingInfo fitting, float grip, Ray mouse, bool snap)
         {
-            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
-            if (!(Hull.Hit(from, way, out Vector3 normal) is Vector3 at) || normal.y < 0.7f)
+            Vector3 stands = FittingEdits.At(Work, fitting);
+            if (!(Slide(stands + Vector3.up * grip, mouse) is Vector3 at))
                 return;
             float x = snap && Mathf.Abs(at.x) < 0.3f ? 0f : at.x;
-            if (FittingEdits.OnDeck(Hull, at, x, at.z) is Vector3 deck)
+            if (FittingEdits.OnDeck(Hull, stands, x, at.z) is Vector3 deck)
                 Place(fitting, deck, FittingEdits.Turn(Work, fitting));
         }
+
+        private Vector3? Slide(Vector3 grip, Ray mouse) => LayoutEdits.Slide(grip,
+            Ship.transform.InverseTransformPoint(mouse.origin), Ship.transform.InverseTransformDirection(mouse.direction));
 
         // ---- Stays ----
 
