@@ -26,6 +26,9 @@ namespace ShipBuilder
         /// <summary>Those that are fitted and can carry a sail, with or without one.</summary>
         public List<SpritSpec> Bowsprits = new List<SpritSpec>();
 
+        /// <summary>The ship's own fittings that stand elsewhere than they came. The others aren't listed.</summary>
+        public List<FittingSpec> Fittings = new List<FittingSpec>();
+
         /// <summary>Everything that carries sails.</summary>
         public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>()).Concat(Bowsprits.Cast<SparSpec>());
 
@@ -53,7 +56,19 @@ namespace ShipBuilder
         /// negative zero (the same angle) loses its sign.
         /// </summary>
         public string Outline() => string.Join("\n", Spars().Select(m => $"{m.Slot} {m.Name} {m.Template?.Name}: " + string.Join(", ",
-            m.Sails.Select(s => $"{s.Prefab} " + (s.Halyard != null ? "H" : "-") + (s.Middle != null ? "M" : "-") + (s.Port != null ? "P" : "-") + (s.Starboard != null ? "S" : "-")).ToArray())).ToArray());
+            m.Sails.Select(s => $"{s.Prefab} " + (s.Halyard != null ? "H" : "-") + (s.Middle != null ? "M" : "-") + (s.Port != null ? "P" : "-") + (s.Starboard != null ? "S" : "-")).ToArray()))
+            .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).ToArray());
+    }
+
+    /// <summary>A helm of the ship's own that was moved.</summary>
+    public class FittingSpec
+    {
+        /// <summary>Which one: the path of its first part below the ship's model.</summary>
+        public string What;
+        /// <summary>Where its foot stood as the ship came, and where it stands now.</summary>
+        public Vector3 Home, At;
+        /// <summary>Degrees, clockwise from above, from how it came.</summary>
+        public float Turn;
     }
 
     /// <summary>A stock mast to copy, on any ship.</summary>

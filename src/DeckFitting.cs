@@ -1,0 +1,256 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>
+    /// A fitting of the ship's own that can stand elsewhere on deck: a helm. It isn't copied but moved, so it keeps its link
+    /// to the rudder. The wheel sets its own angles in every frame, and the stand is often not its parent, so all that
+    /// belongs together goes under a pivot, which is moved. The same with its shape in the copy that people walk on.
+    /// </summary>
+    public class DeckFitting
+    {
+        /// <summary>The path of its first part below the ship's model: how a layout knows it.</summary>
+        public string Key;
+        public string Name;
+        /// <summary>Where it stood as she was built: the middle of its foot. In the ship's frame.
+        /// Only the editor needs it, and only near her are there colliders to find her deck with.</summary>
+        public Vector3 Home
+        {
+            get
+            {
+                if (home == null)
+                {
+                    // Where one stands at it.
+                    float deck = new Hull(ship).FloorsWithout(hub.x, hub.z - 0.8f, this).Where(y => y < hub.y - 0.3f).DefaultIfEmpty(Box.min.y).Max();
+                    home = new Vector3(hub.x, deck, hub.z);
+                }
+                return home.Value;
+            }
+        }
+
+        private Vector3? home;
+        private readonly Vector3 hub;
+        /// <summary>As it stands at home, in the ship's frame.</summary>
+        public Bounds Box;
+        public readonly List<Transform> Parts = new List<Transform>();
+        private readonly List<Transform> twins = new List<Transform>();
+
+        private struct Place
+        {
+            public Transform Part, Parent;
+            public int Order;
+            public Vector3 Position, Scale;
+            public Quaternion Rotation;
+        }
+
+        private readonly List<Place> places = new List<Place>();
+        private BoatRefs ship;
+        private Transform pivot, walkPivot;
+
+        public bool IsMoved => pivot;
+
+        /// <summary>It is on her now. Some helms are parts one orders.</summary>
+        public bool IsFitted => Parts.Any(p => p && p.gameObject.activeSelf && p.GetComponentsInChildren<GPButtonSteeringWheel>(true).Any(w => IsOn(w.transform)));
+
+        private bool IsOn(Transform part)
+        {
+            for (; part && part != ship.transform; part = part.parent)
+                if (!part.gameObject.activeSelf)
+                    return false;
+            return true;
+        }
+
+        public bool Owns(Transform part) => twins.Any(t => t && part.IsChildOf(t));
+
+        /// <summary>Everything one can see of it.</summary>
+        public IEnumerable<Renderer> Looks() => Parts.Where(p => p).SelectMany(p => p.GetComponentsInChildren<Renderer>()).Where(r => r.enabled);
+
+        // ---- Which there are ----
+
+        /// <summary>
+        /// The stands of the game's own ships, by scene index: one line for each helm, with the parts that make it up. The first is
+        /// its key.
+        /// </summary>
+        private static readonly Dictionary<int, string[][]> Known = new Dictionary<int, string[][]>
+        {
+            // The main sheet's block sits on the small dhow's post.
+            { 10, new[] { new[] { "steering_wheel", "Cube_004", "rope_holder", "rope_att_angle_extension" } } },
+            { 20, new[] { new[] { "steering_wheel", "steering_wheel (big)", "structure/Cube_005" } } }, // one or the other wheel
+            { 30, new[] { new[] { "steering_wheel_A", "structure/steering_wheel_tower_A" } } },
+            { 40, new[] { new[] { "steering_wheel", "structure/Cube_004" } } },
+            { 50, new[] { new[] { "helm_base__bottom" }, new[] { "helm_base__top" } } },
+            { 70, new[] { new[] { "steering wheel holder" }, new[] { "steering wheel holder back" } } },
+            { 80, new[] { new[] { "steering_wheel", "structure/steering_wheel_holder" } } },
+            { 90, new[] { new[] { "steering_wheel", "structure/steering_wheel_holder" } } }
+        };
+
+        private static readonly ConditionalWeakTable<BoatRefs, List<DeckFitting>> Found = new ConditionalWeakTable<BoatRefs, List<DeckFitting>>();
+
+        /// <summary>All helms of hers that can be moved, fitted or not. Looked for once, while they stand where they came.</summary>
+        public static List<DeckFitting> Of(BoatRefs ship)
+        {
+            if (!Found.TryGetValue(ship, out List<DeckFitting> found))
+                Found.Add(ship, found = Search(ship));
+            return found;
+        }
+
+        private static List<DeckFitting> Search(BoatRefs ship)
+        {
+            var found = new List<DeckFitting>();
+            Transform model = ship.boatModel;
+            if (!model || !Rig.CanHave(ship))
+                return found;
+            if (Known.TryGetValue(ship.GetComponent<SaveableObject>().sceneIndex, out string[][] helms))
+            {
+                foreach (string[] parts in helms)
+                {
+                    Transform[] there = parts.Select(model.Find).Where(p => p).ToArray();
+                    if (there.Any(p => p.GetComponentInChildren<GPButtonSteeringWheel>(true)))
+                        found.Add(new DeckFitting(ship, parts[0], there));
+                }
+            }
+            else
+                // On other ships only if the wheel is part of its stand. Else there is no telling what belongs to it.
+                foreach (GPButtonSteeringWheel wheel in model.GetComponentsInChildren<GPButtonSteeringWheel>(true).Where(w => w.attachedRudder))
+                {
+                    Transform stand = wheel.transform.parent;
+                    if (stand == model || !stand.GetComponent<MeshFilter>() || found.Any(f => f.Parts.Contains(stand)))
+                        continue;
+                    var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand });
+                    if (fitting.Box.size.magnitude < LargestStand)
+                        found.Add(fitting);
+                }
+            for (int i = 0; i < found.Count; i++)
+                found[i].Name = found.Count == 1 ? "Helm" : found[i].hub.z >= found.Max(f => f.hub.z) ? "Helm, forward" : "Helm, aft";
+            return found;
+        }
+
+        private const float LargestStand = 5f;
+
+        private static string PathOf(Transform part, Transform root) => part == root ? "" : (part.parent == root ? "" : PathOf(part.parent, root) + "/") + part.name;
+
+        private DeckFitting(BoatRefs ship, string key, Transform[] parts)
+        {
+            this.ship = ship;
+            Key = key;
+            Parts.AddRange(parts);
+            Bounds? box = null;
+            var hubs = new List<Vector3>();
+            foreach (MeshFilter mesh in parts.SelectMany(p => p.GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh))
+            {
+                Bounds shape = mesh.sharedMesh.bounds;
+                if (mesh.GetComponent<GPButtonSteeringWheel>())
+                    hubs.Add(ship.transform.InverseTransformPoint(mesh.transform.position));
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var side = new Vector3((corner & 1) * 2 - 1, (corner & 2) - 1, (corner & 4) / 2 - 1);
+                    Vector3 at = ship.transform.InverseTransformPoint(mesh.transform.TransformPoint(shape.center + Vector3.Scale(shape.extents, side)));
+                    Bounds sum = box ?? new Bounds(at, Vector3.zero);
+                    sum.Encapsulate(at);
+                    box = sum;
+                }
+            }
+            Box = box ?? new Bounds();
+            hub = hubs.Count > 0 ? hubs[0] : Box.center;
+            twins.AddRange(Twins(ship, parts));
+        }
+
+        /// <summary>Their shapes in the copy that people walk on: the same mesh in the same place. Some have other names there.</summary>
+        private static List<Transform> Twins(BoatRefs ship, Transform[] parts)
+        {
+            const float same = 0.02f;
+            Mast mast = Rig.Reference(ship);
+            Transform walked = Rig.WalkedCopy(ship);
+            MeshCollider[] shapes = walked.GetComponentsInChildren<MeshCollider>(true).Where(c => c.sharedMesh).ToArray();
+            var found = new List<Transform>();
+            foreach (MeshFilter mesh in parts.SelectMany(p => p.GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh))
+            {
+                Vector3 there = mast.walkColMast.TransformPoint(mast.transform.InverseTransformPoint(mesh.transform.position));
+                foreach (MeshCollider shape in shapes)
+                    if (shape.sharedMesh.name == mesh.sharedMesh.name && (shape.transform.position - there).magnitude < same && !found.Contains(shape.transform))
+                        found.Add(shape.transform);
+            }
+            // A part of a part goes along by itself.
+            return found.Where(t => !found.Any(o => o != t && t.IsChildOf(o))).ToList();
+        }
+
+        // ---- Moving ----
+
+        /// <summary>Stands it here, or at home if spec is null.</summary>
+        public void Stand(FittingSpec spec)
+        {
+            if (spec == null)
+            {
+                PutBack();
+                return;
+            }
+            if (!pivot)
+                Gather();
+            // As if the ship had turned about the fitting's home by its turn, and then been moved.
+            Quaternion turn = ship.transform.rotation * Quaternion.Euler(0f, spec.Turn, 0f) * Quaternion.Inverse(ship.transform.rotation);
+            Vector3 home = ship.transform.TransformPoint(spec.Home), at = ship.transform.TransformPoint(spec.At);
+            pivot.SetPositionAndRotation(at + turn * (pivot.parent.position - home), turn * pivot.parent.rotation);
+            walkPivot.localPosition = walkPivot.parent.InverseTransformPoint(ToWalk(pivot.position));
+            walkPivot.rotation = WalkTurn * pivot.rotation;
+        }
+
+        private Vector3 ToWalk(Vector3 at)
+        {
+            Mast mast = Rig.Reference(ship);
+            return mast.walkColMast.TransformPoint(mast.transform.InverseTransformPoint(at));
+        }
+
+        private Quaternion WalkTurn
+        {
+            get
+            {
+                Mast mast = Rig.Reference(ship);
+                return mast.walkColMast.rotation * Quaternion.Inverse(mast.transform.rotation);
+            }
+        }
+
+        private void Gather()
+        {
+            pivot = NewPivot(ship.boatModel, ship.boatModel.position, ship.boatModel.rotation);
+            walkPivot = NewPivot(Rig.WalkedCopy(ship), ToWalk(ship.boatModel.position), WalkTurn * ship.boatModel.rotation);
+            // Some mods take the first wheel they find, so the order stays.
+            int order = Parts.Where(p => p && p.parent == ship.boatModel).Select(p => p.GetSiblingIndex()).DefaultIfEmpty(ship.boatModel.childCount).Min();
+            foreach (Transform part in Parts.Concat(twins).Where(p => p))
+                places.Add(new Place { Part = part, Parent = part.parent, Order = part.GetSiblingIndex(), Position = part.localPosition, Rotation = part.localRotation, Scale = part.localScale });
+            foreach (Transform part in Parts.Where(p => p))
+                part.SetParent(pivot, true);
+            foreach (Transform twin in twins.Where(t => t))
+                twin.SetParent(walkPivot, true);
+            pivot.SetSiblingIndex(order);
+        }
+
+        private static Transform NewPivot(Transform parent, Vector3 position, Quaternion rotation)
+        {
+            Transform made = new GameObject("moved fitting") { layer = parent.gameObject.layer }.transform;
+            made.SetParent(parent, false);
+            made.SetPositionAndRotation(position, rotation);
+            return made;
+        }
+
+        public void PutBack()
+        {
+            if (!pivot)
+                return;
+            foreach (Place place in places.Where(p => p.Part && p.Parent).OrderBy(p => p.Order))
+            {
+                place.Part.SetParent(place.Parent, false);
+                place.Part.SetSiblingIndex(place.Order);
+                place.Part.localPosition = place.Position;
+                place.Part.localRotation = place.Rotation;
+                place.Part.localScale = place.Scale;
+            }
+            places.Clear();
+            Object.Destroy(pivot.gameObject);
+            Object.Destroy(walkPivot.gameObject);
+            pivot = walkPivot = null;
+        }
+    }
+}

@@ -353,6 +353,8 @@ namespace ShipBuilder
             {
                 foreach (object part in problem.Parts)
                     parts.UnionWith(part is SailSpec sail ? Looks(Hung(sail).Key) : part is WinchSpec winch ? Looks(WinchOf(winch)) : new Renderer[0]);
+                if (problem.Fitting != null)
+                    parts.UnionWith(LooksOf(problem.Fitting));
                 if (problem.Parts.Length == 0)
                     foreach (SparSpec spar in new[] { problem.Spar, problem.Other }.Where(s => s != null))
                         parts.UnionWith(Looks(MastOf(spar)));
@@ -398,8 +400,16 @@ namespace ShipBuilder
         {
             if (part is WinchSpec winch)
                 return new[] { new Bounds(Ship.transform.TransformPoint(winch.Position), Vector3.one * 0.5f) };
+            if (part is FittingInfo || part is FittingSpec)
+                return LooksOf(part).Select(r => r.bounds);
             return (part is SailSpec sail ? Looks(Hung(sail).Key) : part is SpritSpec sprit ? new Renderer[0] : Looks(MastOf((SparSpec)part))).Select(r => r.bounds)
                 .Concat(part is SpritSpec at ? new[] { new Bounds(Ship.transform.TransformPoint(at.At), Vector3.one * 2f) } : new Bounds[0]);
+        }
+
+        private IEnumerable<Renderer> LooksOf(object fitting)
+        {
+            string key = (fitting as FittingInfo)?.Key ?? ((FittingSpec)fitting).What;
+            return DeckFitting.Of(Ship).Where(f => f.Key == key).SelectMany(f => f.Looks());
         }
 
         /// <summary>The ship with her rig, from the waterline up. In her frame.</summary>
@@ -499,6 +509,7 @@ namespace ShipBuilder
         /// <summary>Moves what is there without rebuilding it.</summary>
         private void Preview()
         {
+            rig.StandFittings(Work);
             foreach (MastSpec spec in Work.Masts)
             {
                 Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
@@ -563,6 +574,34 @@ namespace ShipBuilder
             if (snap && Mathf.Abs(x) < 0.3f)
                 x = 0f;
             Move(mast, x, z);
+        }
+
+        // ---- Fittings on deck ----
+
+        public List<FittingInfo> Fittings() => Hull.Fittings();
+
+        public void Place(FittingInfo fitting, Vector3 at, float turn)
+        {
+            FittingEdits.Place(Work, fitting, at, turn);
+            Touch();
+        }
+
+        /// <summary>Along the deck it is on, or the one nearest to it there.</summary>
+        public void Move(FittingInfo fitting, float x, float z)
+        {
+            Vector3 at = FittingEdits.At(Work, fitting);
+            Place(fitting, FittingEdits.OnDeck(Hull, at, x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
+        }
+
+        /// <summary>To the deck the mouse points at.</summary>
+        public void Drag(FittingInfo fitting, Ray mouse, bool snap)
+        {
+            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
+            if (!(Hull.Hit(from, way, out Vector3 normal) is Vector3 at) || normal.y < 0.7f)
+                return;
+            float x = snap && Mathf.Abs(at.x) < 0.3f ? 0f : at.x;
+            if (FittingEdits.OnDeck(Hull, at, x, at.z) is Vector3 deck)
+                Place(fitting, deck, FittingEdits.Turn(Work, fitting));
         }
 
         // ---- Stays ----

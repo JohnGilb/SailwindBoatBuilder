@@ -8,7 +8,7 @@ namespace ShipBuilder
     public enum Fault
     {
         Other, NoWinch, WinchInMidAir, WinchOutOfReach, WinchesInOnePlace, SpareWinch, MastOffDeck, StayInMidAir, SailTooHigh, SailTooTall,
-        SailsOverlap, Name
+        SailsOverlap, Name, FittingOffDeck
     }
 
     public class Problem
@@ -22,6 +22,8 @@ namespace ShipBuilder
         public SparSpec Other;
         /// <summary>The sails (SailSpec) and winches (WinchSpec) it is about. If there are none, it is about the masts or stays.</summary>
         public object[] Parts = new object[0];
+        /// <summary>The moved fitting it is about, if any.</summary>
+        public FittingSpec Fitting;
         /// <summary>Of NoWinch: the line that has none.</summary>
         public WinchSpec.List Line;
 
@@ -40,6 +42,9 @@ namespace ShipBuilder
 
         /// <summary>How far above or below a surface a mast's foot may be.</summary>
         internal const float FootReach = 0.5f;
+
+        /// <summary>The same for a helm.</summary>
+        private const float FloorReach = 0.15f;
 
         /// <param name="hull">To check where masts stand, or null.</param>
         public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull = null)
@@ -149,9 +154,35 @@ namespace ShipBuilder
                     else if (!WinchSpots.InReach(hull, winch.Value.Position))
                         Advice(Fault.WinchOutOfReach, winch.Key.Spar, name + "is out of reach", winch.Value);
                 }
+            if (hull != null && layout.Fittings.Count > 0)
+                CheckFittings();
             if (spars.All(s => s.Sails.Count == 0))
                 Advice(Fault.Other, null, "she has no sails");
             return found;
+
+            void CheckFittings()
+            {
+                List<FittingInfo> fittings = hull.Fittings();
+                foreach (FittingSpec spec in layout.Fittings)
+                {
+                    // One whose option was taken off keeps its place for when it returns.
+                    FittingInfo info = fittings.FirstOrDefault(f => f.Key == spec.What);
+                    if (info == null)
+                        continue;
+                    void Wrong(bool error, Fault kind, string text) =>
+                        found.Add(new Problem { Kind = kind, Error = error, Fitting = spec, Text = info.Name + " " + text });
+                    List<float> floors = hull.Floors(spec.At.x, spec.At.z);
+                    if (floors.Count == 0)
+                        Wrong(true, Fault.Other, "isn't on the ship");
+                    else if (!floors.Any(y => Mathf.Abs(y - spec.At.y) <= FloorReach))
+                        Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? "stands in the air" : "is below everything");
+                    else if (!FittingEdits.RoomToStand(spec, info, hull))
+                        Wrong(true, Fault.Other, "has no room behind it to stand at");
+                    foreach (MastSpec mast in layout.Masts)
+                        if (catalog.Mast(mast.Template) is MastInfo stock && FittingEdits.Hits(spec, info, mast, stock))
+                            found.Add(new Problem { Error = true, Fitting = spec, Text = info.Name + " stands in", Other = mast });
+                }
+            }
 
             void CheckHeights(SparSpec spar, float band, float reach)
             {

@@ -48,12 +48,21 @@ namespace ShipBuilder
             .Select(m => ship.transform.InverseTransformPoint(m.transform.TransformPoint(Vector3.back * Rig.MastLength(m))).y)
             .DefaultIfEmpty(0f).Min()).Value;
 
-        public List<float> Surfaces(float x, float z)
+        public List<float> Surfaces(float x, float z) => Surfaces(x, z, null);
+
+        public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
+            .Select(f => new FittingInfo { Key = f.Key, Name = f.Name, Home = f.Home, Box = f.Box }).ToList();
+
+        public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship));
+
+        internal List<float> FloorsWithout(float x, float z, DeckFitting fitting) => Surfaces(x, z, new List<DeckFitting> { fitting });
+
+        private List<float> Surfaces(float x, float z, List<DeckFitting> without)
         {
             Vector3 from = ToWalk(new Vector3(x, Above, z)), down = (ToWalk(new Vector3(x, 0f, z)) - from).normalized;
             HashSet<Transform> masts = MastTwins();
             return Physics.RaycastAll(from, down, Above + Below, ~0, QueryTriggerInteraction.Ignore)
-                .Where(h => Vector3.Dot(h.normal, down) < -0.5f && IsShip(h.collider, masts))
+                .Where(h => Vector3.Dot(h.normal, down) < -0.5f && IsShip(h.collider, masts) && (without == null || !without.Any(f => f.Owns(h.collider.transform))))
                 .Select(h => Above - h.distance).ToList();
         }
 

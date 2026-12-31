@@ -22,7 +22,7 @@ namespace ShipBuilder
         public EditSession Session { get; private set; }
         public bool Open;
 
-        private enum Tab { Masts, Stays, Sails, Winches }
+        private enum Tab { Masts, Stays, Sails, Winches, Deck }
 
         private Tab tab;
         private string mastName, stayName, sparName; // selected
@@ -123,6 +123,9 @@ namespace ShipBuilder
                 seen = Session.Generation;
                 outlines.Show(Session.Ship, Session.Conflicts());
                 yardErrors = Session.SailErrors(NameOf).ToList();
+                fittings = Session.Fittings();
+                if (fittings.Count == 0 && tab == Tab.Deck)
+                    tab = Tab.Masts;
             }
             LookForFixes();
             ShowGhost();
@@ -219,6 +222,13 @@ namespace ShipBuilder
             StopPicking();
             StopPlacing();
             object part = problem.Parts.FirstOrDefault();
+            if (problem.Fitting != null)
+            {
+                tab = Tab.Deck;
+                fittingKey = problem.Fitting.What;
+                Focus("problem " + Text(problem), new object[] { problem.Fitting });
+                return;
+            }
             Need need = problem.Kind == Fault.NoWinch ? Needs().FirstOrDefault(n => n.Sail == part && n.Line == problem.Line)
                 : part is WinchSpec ? Needs().FirstOrDefault(n => n.Winch == problem.Parts.Last()) : null;
             var focus = new List<object>(problem.Parts);
@@ -281,6 +291,7 @@ namespace ShipBuilder
                 case Tab.Masts: return work.Masts.FirstOrDefault(m => m.Name == mastName);
                 case Tab.Stays: return work.Stays.FirstOrDefault(s => s.Name == stayName);
                 case Tab.Winches: return Chosen()?.Winch;
+                case Tab.Deck: return fittings.FirstOrDefault(f => f.Key == fittingKey);
                 default:
                     SparSpec spar = work.Spars().FirstOrDefault(s => s.Name == sparName);
                     return spar != null && sailIndex >= 0 && sailIndex < spar.Sails.Count ? (object)spar.Sails[sailIndex] : spar;
@@ -316,6 +327,7 @@ namespace ShipBuilder
             public string Spar, Label;
             public bool IsEnd, IsFrom;
             public Need Need;
+            public FittingInfo Fitting;
             /// <summary>In the ship's frame.</summary>
             public Vector3 At;
         }
@@ -342,6 +354,9 @@ namespace ShipBuilder
                         yield return new Grip { Need = need, Label = number.ToString(), At = need.Winch.Position };
                 }
             }
+            if (tab == Tab.Deck)
+                foreach (FittingInfo fitting in fittings)
+                    yield return new Grip { Fitting = fitting, Label = (fittings.IndexOf(fitting) + 1).ToString(), At = FittingEdits.At(work, fitting) + Vector3.up * 1.7f };
             if (tab != Tab.Stays)
                 yield break;
             StaySpec chosen = work.Stays.FirstOrDefault(s => s.Name == stayName);
@@ -397,6 +412,8 @@ namespace ShipBuilder
                 {
                     if (dragging.Need != null)
                         PickLine(dragging.Need);
+                    else if (dragging.Fitting != null)
+                        fittingKey = dragging.Fitting.Key;
                     else if (tab == Tab.Masts)
                         mastName = dragging.Spar;
                     else
@@ -420,6 +437,21 @@ namespace ShipBuilder
                     moved = true;
                     if (!OverCorner && Session.PickWinch(MouseRay, need, Snap) is WinchSpec winch)
                         Session.Put(need, winch);
+                }
+                return;
+            }
+            if (dragging.Fitting != null)
+            {
+                if (!Input.GetMouseButton(0))
+                {
+                    dragging = null;
+                    moved = false;
+                }
+                else if (moved || (Mouse - dragStart).magnitude > 4f)
+                {
+                    moved = true;
+                    if (!OverCorner)
+                        Session.Drag(dragging.Fitting, MouseRay, Snap);
                 }
                 return;
             }
@@ -496,7 +528,7 @@ namespace ShipBuilder
             foreach (Grip grip in Grips().Reverse().OrderBy(g => g.Need != null && IsChosen(g.Need))) // the first ones on top, or the chosen winch
                 if (OnScreen(grip.At, out Vector2 at))
                 {
-                    GUI.color = (grip.Need != null ? IsChosen(grip.Need) : grip.Spar == (tab == Tab.Masts ? mastName : stayName)) ? Color.yellow : Color.white;
+                    GUI.color = (grip.Need != null ? IsChosen(grip.Need) : grip.Fitting != null ? grip.Fitting.Key == fittingKey : grip.Spar == (tab == Tab.Masts ? mastName : stayName)) ? Color.yellow : Color.white;
                     GUI.Label(HandleRect(at, grip.Need != null), grip.Label, handle);
                 }
             GUI.color = Color.yellow;
@@ -590,6 +622,7 @@ namespace ShipBuilder
             if (GUILayout.Toggle(tab == Tab.Stays, "Stays", GUI.skin.button)) tab = Tab.Stays;
             if (GUILayout.Toggle(tab == Tab.Sails, "Sails", GUI.skin.button)) tab = Tab.Sails;
             if (GUILayout.Toggle(tab == Tab.Winches, "Winches", GUI.skin.button)) tab = Tab.Winches;
+            if (fittings.Count > 0 && GUILayout.Toggle(tab == Tab.Deck, "Deck", GUI.skin.button)) tab = Tab.Deck;
             GUI.enabled = Session.CanUndo;
             if (GUILayout.Button("Undo", GUILayout.Width(52f))) Session.Undo();
             GUI.enabled = Session.CanRedo;
@@ -605,6 +638,8 @@ namespace ShipBuilder
                 Stays();
             else if (tab == Tab.Sails)
                 Sails();
+            else if (tab == Tab.Deck)
+                Deck();
             else
                 Winches();
             GUILayout.EndScrollView();
@@ -1116,6 +1151,41 @@ namespace ShipBuilder
                     Session.Touch();
                 }
             EndOffers();
+        }
+
+        // ---- Deck ----
+
+        private List<FittingInfo> fittings = new List<FittingInfo>();
+        private string fittingKey;
+
+        private void Deck()
+        {
+            GUILayout.Label("Her own fittings that can stand elsewhere. Drag them by their numbers, or pick one here.", wrapped);
+            foreach (FittingInfo each in fittings)
+                if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}", GUI.skin.button))
+                    fittingKey = each.Key;
+            FittingInfo fitting = fittings.FirstOrDefault(f => f.Key == fittingKey);
+            if (fitting == null)
+                return;
+            GUILayout.Space(6f);
+            Vector3 at = FittingEdits.At(Session.Work, fitting);
+            float turn = FittingEdits.Turn(Session.Work, fitting);
+            if (Number("Fore and aft", ref at.z, Session.Stern, Session.Bow, 0.05f, "m") | Number("Sideways", ref at.x, -Session.Beam, Session.Beam, 0.05f, "m"))
+                Session.Move(fitting, at.x, at.z);
+            if (Number("Height", ref at.y, -2f, 10f, 0.05f, "m"))
+                Session.Place(fitting, at, turn);
+            if (Number("Turn", ref turn, -180f, 180f, 15f, "°"))
+                Session.Place(fitting, at, turn);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Centreline"))
+                Session.Move(fitting, 0f, at.z);
+            if (GUILayout.Button("On deck"))
+                Session.Move(fitting, at.x, at.z);
+            GUI.enabled = FittingEdits.SpecOf(Session.Work, fitting) != null;
+            if (GUILayout.Button("Put it back"))
+                Session.Place(fitting, fitting.Home, 0f);
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
         }
 
         // ---- Foot of the window ----

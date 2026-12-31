@@ -23,6 +23,15 @@ namespace ShipBuilder
         /// <returns>Null if there is no simple cure.</returns>
         public static Fix For(Problem problem, ShipLayout layout, IRigCatalog catalog, IHull hull, IEnumerable<Vector3> marks)
         {
+            if (problem.Kind == Fault.FittingOffDeck)
+            {
+                ShipLayout moved = ShipLayout.FromJson(layout.ToJson());
+                FittingSpec fitting = moved.Fittings.First(f => f.What == problem.Fitting.What);
+                FittingInfo info = hull.Fittings().First(f => f.Key == fitting.What);
+                float deck = hull.Floors(fitting.At.x, fitting.At.z).OrderBy(y => Mathf.Abs(y - fitting.At.y)).First();
+                FittingEdits.Place(moved, info, new Vector3(fitting.At.x, deck, fitting.At.z), fitting.Turn);
+                return Checked(problem, layout, moved, "Set it on the deck", catalog, hull);
+            }
             if (problem.Kind == Fault.Other || problem.Spar == null)
                 return null;
             // A copy keeps the order of everything, so its parts are found by their place.
@@ -41,6 +50,12 @@ namespace ShipBuilder
                 return null;
             foreach (SparSpec each in copy.Spars())
                 WinchNeeds.Settle(each, catalog, copy);
+            return Checked(problem, layout, copy, label, catalog, hull);
+        }
+
+        /// <summary>Only a cure if the problem goes away and no other comes instead.</summary>
+        private static Fix Checked(Problem problem, ShipLayout layout, ShipLayout copy, string label, IRigCatalog catalog, IHull hull)
+        {
             // Counted, as the same words may stand there twice.
             Dictionary<string, int> before = Count(LayoutRules.Check(layout, catalog, hull)), after = Count(LayoutRules.Check(copy, catalog, hull));
             string cured = problem.ToString();

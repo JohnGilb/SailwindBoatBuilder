@@ -79,8 +79,23 @@ namespace ShipBuilder
         /// <summary>The winches her builders gave one mast, for one kind of line. All of them, wherever they are.</summary>
         List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List line);
 
+        /// <summary>Her helms that can be moved and are on her now.</summary>
+        List<FittingInfo> Fittings();
+
+        /// <summary>As Surfaces, but without the fittings that can be moved, as they shouldn't stand on themselves.</summary>
+        List<float> Floors(float x, float z);
+
         /// <summary>Her own winches of one kind, where her builders put them, as far as there is something there to hold them.</summary>
         List<WinchSpec> Winches(WinchSpec.List line);
+    }
+
+    /// <summary>What the rules need to know of a fitting that can be moved. In the ship's frame, as she was built.</summary>
+    public class FittingInfo
+    {
+        public string Key, Name;
+        /// <summary>The middle of its foot.</summary>
+        public Vector3 Home;
+        public Bounds Box;
     }
 
     public class GameCatalog : IRigCatalog

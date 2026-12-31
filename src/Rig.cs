@@ -148,6 +148,7 @@ namespace ShipBuilder
             foreach (Mast mast in ship.masts.Where(m => m && m.sails != null && rig.Hides(m)))
                 mast.RemoveAllSails();
             rig.HideStock();
+            rig.StandFittings(layout);
             int slots = layout.Spars().Select(m => m.Slot + 1).DefaultIfEmpty(0).Max();
             if (ship.masts.Length < slots)
                 Array.Resize(ref ship.masts, slots); // a mod that made the list longer is gone
@@ -185,6 +186,13 @@ namespace ShipBuilder
             }
         }
 
+        /// <summary>Puts each helm that can be moved where the layout says, or where it came.</summary>
+        internal void StandFittings(ShipLayout layout)
+        {
+            foreach (DeckFitting fitting in DeckFitting.Of(refs))
+                fitting.Stand(layout.Fittings?.FirstOrDefault(f => f.What == fitting.Key));
+        }
+
         /// <summary>Clears our parts away, so that the game can load the ship's customization afresh.</summary>
         internal void TakeDown()
         {
@@ -212,6 +220,8 @@ namespace ShipBuilder
             foreach (Mesh mesh in meshes)
                 Destroy(mesh);
             Masts.Clear();
+            foreach (DeckFitting fitting in DeckFitting.Of(refs))
+                fitting.PutBack();
             DestroyImmediate(this);
         }
 
