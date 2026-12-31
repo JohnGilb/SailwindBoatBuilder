@@ -48,6 +48,61 @@ namespace ShipBuilder
                 .Select(h => Above - h.distance).ToList();
         }
 
+        /// <summary>The first thing on the ship that a line of sight meets, apart from masts, or null.</summary>
+        public Vector3? Hit(Vector3 from, Vector3 way)
+        {
+            Vector3 start = ToWalk(from), along = (ToWalk(from + way) - start).normalized;
+            HashSet<Transform> masts = MastTwins();
+            RaycastHit[] hits = Physics.RaycastAll(start, along, 200f, ~0, QueryTriggerInteraction.Ignore).Where(h => IsShip(h.collider, masts)).ToArray();
+            return hits.Length == 0 ? (Vector3?)null : from + way * hits.Min(h => h.distance);
+        }
+
+        /// <summary>
+        /// Where her builders made stays fast to the hull: the stem, the bowsprit's tip, the stern. There is often no
+        /// collider to point at.
+        /// </summary>
+        public List<Vector3> StayPoints()
+        {
+            const float together = 0.4f, onMast = 0.6f;
+            var found = new List<Vector3>();
+            Mast[] masts = ship.GetComponentsInChildren<Mast>(true).Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && m.GetComponent<MeshFilter>() && m.GetComponent<MeshFilter>().sharedMesh).ToArray();
+            foreach (Mast stay in StockStays(ship).Where(m => !IsBetweenMasts(m) && FittingsAreThere(m)))
+            {
+                StayMath.EndsOf(ship.transform, stay, out _, out Vector3 lower);
+                bool holdsMast = masts.Any(m =>
+                {
+                    Vector3 at = m.transform.InverseTransformPoint(ship.transform.TransformPoint(lower)) * m.transform.lossyScale.z;
+                    return new Vector2(at.x, at.y).magnitude < onMast && at.z < onMast && at.z > -Rig.MastLength(m) * m.transform.lossyScale.z;
+                });
+                if (!holdsMast && found.All(p => (p - lower).magnitude > together))
+                    found.Add(lower);
+            }
+            return found;
+        }
+
+        private static bool IsBetweenMasts(Mast stay)
+        {
+            var option = stay.GetComponent<BoatPartOption>();
+            return option && option.requires != null && option.requires.Count(r => r && r.GetComponent<Mast>() && Rig.IsUpright(r.GetComponent<Mast>())) > 1;
+        }
+
+        /// <summary>A stay to a bowsprit needs it to be fitted. The mast it was made for doesn't matter, nor that others are gone.</summary>
+        private static bool FittingsAreThere(Mast stay)
+        {
+            var option = stay.GetComponent<BoatPartOption>();
+            return !option || option.requires == null || option.requires.Where(r => r).All(r =>
+                r.gameObject.activeInHierarchy || !r.GetComponentInChildren<Renderer>(true) || r.GetComponentInChildren<Mast>(true) is Mast mast && !mast.onlySquareSails);
+        }
+
+        /// <summary>Also those that aren't fitted. Some raked masts for staysails count as stays in the game, but not here.</summary>
+        public static IEnumerable<Mast> StockStays(BoatRefs ship) => ship.GetComponentsInChildren<Mast>(true).Where(m =>
+        {
+            if (!m.onlyStaysails || m.GetComponent<BuiltMast>() || !m.GetComponent<MeshFilter>() || !m.GetComponent<MeshFilter>().sharedMesh)
+                return false;
+            StayMath.EndsOf(ship.transform, m, out Vector3 upper, out Vector3 lower);
+            return StayMath.CantCarry(upper, lower) == null;
+        });
+
         public List<WinchSpec> Winches(WinchSpec.List line)
         {
             var found = new List<WinchSpec>();

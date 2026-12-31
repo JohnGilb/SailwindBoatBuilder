@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ShipBuilder
 {
-    /// <summary>The editor: a window beside the yard's own, and a handle on each mast.</summary>
+    /// <summary>The editor: a window beside the yard's own, and handles on masts and stays.</summary>
     public class EditorWindow : MonoBehaviour
     {
         private const float Width = 372f;
@@ -16,22 +16,23 @@ namespace ShipBuilder
         public EditSession Session { get; private set; }
         public bool Open;
 
-        private enum Tab { Masts, Sails }
+        private enum Tab { Masts, Stays, Sails }
 
         private Tab tab;
-        private string mastName, sparName; // selected
+        private string mastName, stayName, sparName; // selected
         private int sailIndex = -1;
-        private bool addingMast, addingSail;
+        private bool addingMast, addingStay, addingSail;
+        private Anchor start, pointed; // of the stay being added: its first end, and what the mouse is on
         private SailCategory category = SailCategory.gaff;
         private List<MastTemplate> templates;
         private List<string> yardErrors = new List<string>();
         private float nextErrors;
         private int seen;
         private readonly Outlines outlines = new Outlines();
-        private string dragging;
+        private Grip dragging;
         private Vector2 scroll, listScroll;
         private Rect window, launcher;
-        private GUIStyle solid, wrapped, bad, good, handle;
+        private GUIStyle solid, solidText, wrapped, bad, good, handle;
         private Texture2D dark;
 
         private float Scale => Mathf.Max(1f, Screen.height / 900f);
@@ -53,11 +54,12 @@ namespace ShipBuilder
             {
                 Session = null;
                 Open = HasMouse = false;
+                StopPicking();
                 return;
             }
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
                 Session = new EditSession(yard);
-            HasMouse = dragging != null || (Open ? window : launcher).Contains(Mouse) || Open && HandleAt(Mouse) != null;
+            HasMouse = dragging != null || (Open ? window : launcher).Contains(Mouse) || Open && (HandleAt(Mouse) != null || pointed != null);
             if (!Open)
                 return;
             Session.Update();
@@ -66,7 +68,10 @@ namespace ShipBuilder
                 outlines.Clear();
                 return;
             }
-            Drag();
+            if (Picking)
+                Point();
+            else
+                Drag();
             if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Z))
                 Session.Undo();
             if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Y))
@@ -80,30 +85,86 @@ namespace ShipBuilder
             }
         }
 
-        // ---- Handles on the masts ----
+        // ---- Handles on the ship ----
+
+        /// <summary>Something to take hold of: a mast or a stay, or one end of a stay.</summary>
+        private class Grip
+        {
+            public string Spar, Label;
+            public bool IsEnd, IsFrom;
+            /// <summary>In the ship's frame.</summary>
+            public Vector3 At;
+        }
+
+        private IEnumerable<Grip> Grips()
+        {
+            if (Session?.Work == null || Picking)
+                yield break;
+            ShipLayout work = Session.Work;
+            if (tab == Tab.Masts)
+                for (int i = 0; i < work.Masts.Count; i++)
+                    yield return new Grip
+                    {
+                        Spar = work.Masts[i].Name, Label = (i + 1).ToString(),
+                        At = work.Masts[i].Foot + StayMath.Turned(work.Masts[i].Lean, Vector3.up * 2.5f)
+                    };
+            if (tab != Tab.Stays)
+                yield break;
+            StaySpec chosen = work.Stays.FirstOrDefault(s => s.Name == stayName);
+            if (chosen != null)
+                foreach (bool from in new[] { true, false })
+                    if (StayMath.PointOf(work, from ? chosen.From : chosen.To, out Vector3 end))
+                        yield return new Grip { Spar = chosen.Name, Label = "o", IsEnd = true, IsFrom = from, At = end };
+            for (int i = 0; i < work.Stays.Count; i++)
+                if (StayMath.Ends(work, work.Stays[i], out Vector3 upper, out Vector3 lower))
+                    yield return new Grip { Spar = work.Stays[i].Name, Label = (i + 1).ToString(), At = (upper + lower) / 2f };
+        }
+
+        private Grip HandleAt(Vector2 mouse) => Grips().FirstOrDefault(g => OnScreen(g.At, out Vector2 at) && HandleRect(at).Contains(mouse));
+
+        private static Rect HandleRect(Vector2 at) => new Rect(at.x - 14f, at.y - 14f, 28f, 28f);
+
+        private bool OnScreen(Vector3 point, out Vector2 at)
+        {
+            at = Vector2.zero;
+            Camera camera = Camera.main;
+            if (!camera)
+                return false;
+            Vector3 screen = camera.WorldToScreenPoint(Session.Ship.transform.TransformPoint(point));
+            at = new Vector2(screen.x, Screen.height - screen.y) / Scale;
+            return screen.z >= 0f;
+        }
+
+        private static Ray MouseRay => Camera.main.ScreenPointToRay(Input.mousePosition);
+        private static bool Snap => !Input.GetKey(KeyCode.LeftShift);
 
         private void Drag()
         {
             if (Input.GetMouseButtonDown(0) && !window.Contains(Mouse))
             {
-                dragging = HandleAt(Mouse)?.Name;
+                dragging = HandleAt(Mouse);
                 if (dragging != null)
                 {
-                    mastName = dragging;
-                    tab = Tab.Masts;
+                    if (tab == Tab.Masts)
+                        mastName = dragging.Spar;
+                    else
+                        stayName = dragging.Spar;
                     addingMast = false;
                     dragStart = Mouse;
                 }
             }
             if (dragging == null)
                 return;
-            MastSpec mast = Session.Work.Masts.FirstOrDefault(m => m.Name == dragging);
-            if (!Input.GetMouseButton(0) || mast == null)
+            SparSpec spar = Session.Work.Spars().FirstOrDefault(s => s.Name == dragging.Spar);
+            if (!Input.GetMouseButton(0) || spar == null)
                 dragging = null;
             else if (moved || (Mouse - dragStart).magnitude > 4f) // a click only selects
             {
                 moved = true;
-                Session.Drag(mast, Camera.main.ScreenPointToRay(Input.mousePosition), !Input.GetKey(KeyCode.LeftShift));
+                if (spar is MastSpec mast)
+                    Session.Drag(mast, MouseRay, Snap);
+                else if (dragging.IsEnd && Session.Pick(MouseRay, (StaySpec)spar, Snap) is Anchor end)
+                    Fasten((StaySpec)spar, dragging.IsFrom, end);
             }
             if (dragging == null)
                 moved = false;
@@ -112,20 +173,64 @@ namespace ShipBuilder
         private Vector2 dragStart;
         private bool moved;
 
-        private MastSpec HandleAt(Vector2 mouse) =>
-            tab != Tab.Masts || Session?.Work == null ? null : Session.Work.Masts.FirstOrDefault(m => HandleOf(m, out Rect at) && at.Contains(mouse));
+        /// <summary>Adding a stay: the next click on the ship makes an end fast there.</summary>
+        private bool Picking => addingStay && tab == Tab.Stays;
 
-        private bool HandleOf(MastSpec mast, out Rect at)
+        private void Point()
         {
-            at = default(Rect);
-            Camera camera = Camera.main;
-            if (!camera)
-                return false;
-            Vector3 screen = camera.WorldToScreenPoint(Session.Ship.transform.TransformPoint(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * 2.5f)));
-            if (screen.z < 0f)
-                return false;
-            at = new Rect(screen.x / Scale - 14f, (Screen.height - screen.y) / Scale - 14f, 28f, 28f);
-            return true;
+            pointed = window.Contains(Mouse) ? null : Session.Pick(MouseRay, null, Snap);
+            if (pointed == null || !Input.GetMouseButtonDown(0))
+                return;
+            if (start == null)
+                start = pointed;
+            else
+            {
+                stayName = LayoutEdits.AddStay(Session.Work, start, pointed).Name;
+                StopPicking();
+                Session.Touch();
+            }
+        }
+
+        private void StopPicking()
+        {
+            addingStay = false;
+            start = pointed = null;
+        }
+
+        private void DrawHandles()
+        {
+            foreach (Grip grip in Grips().Reverse()) // the first ones on top
+                if (OnScreen(grip.At, out Vector2 at))
+                {
+                    GUI.color = grip.Spar == (tab == Tab.Masts ? mastName : stayName) ? Color.yellow : Color.white;
+                    GUI.Label(HandleRect(at), grip.Label, handle);
+                }
+            GUI.color = Color.yellow;
+            if (Picking)
+            {
+                Vector2 from = Vector2.zero, to = Vector2.zero;
+                bool begun = start != null && StayMath.PointOf(Session.Work, start, out Vector3 first) && OnScreen(first, out from);
+                bool over = pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 second) && OnScreen(second, out to);
+                if (begun && over)
+                    Line(from, to);
+                if (begun)
+                    GUI.Label(HandleRect(from), "o", handle);
+                if (over)
+                {
+                    GUI.Label(HandleRect(to), "o", handle);
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(to.x + 18f, to.y - 13f, 190f, 26f), Where(pointed), solidText);
+                }
+            }
+            GUI.color = Color.white;
+        }
+
+        private static void Line(Vector2 from, Vector2 to)
+        {
+            Matrix4x4 was = GUI.matrix;
+            GUI.matrix = was * Matrix4x4.TRS(from, Quaternion.Euler(0f, 0f, Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg), Vector3.one);
+            GUI.DrawTexture(new Rect(0f, -1f, (to - from).magnitude, 2f), Texture2D.whiteTexture);
+            GUI.matrix = was;
         }
 
         // ---- Window ----
@@ -148,14 +253,8 @@ namespace ShipBuilder
             }
             if (Session == null)
                 return;
-            if (Session.Started && tab == Tab.Masts)
-                for (int i = 0; i < Session.Work.Masts.Count; i++)
-                    if (HandleOf(Session.Work.Masts[i], out Rect at))
-                    {
-                        GUI.color = Session.Work.Masts[i].Name == mastName ? Color.yellow : Color.white;
-                        GUI.Label(at, (i + 1).ToString(), handle);
-                        GUI.color = Color.white;
-                    }
+            if (Session.Started)
+                DrawHandles();
             window = new Rect(right - Width - 8f, 40f, Width, Screen.height / Scale - 80f);
             GUI.Box(window, GUIContent.none, solid);
             GUILayout.BeginArea(new Rect(window.x + 10f, window.y + 8f, window.width - 20f, window.height - 16f));
@@ -181,17 +280,20 @@ namespace ShipBuilder
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Toggle(tab == Tab.Masts, "Masts", GUI.skin.button)) tab = Tab.Masts;
+            if (GUILayout.Toggle(tab == Tab.Stays, "Stays", GUI.skin.button)) tab = Tab.Stays;
             if (GUILayout.Toggle(tab == Tab.Sails, "Sails", GUI.skin.button)) tab = Tab.Sails;
             GUI.enabled = Session.CanUndo;
-            if (GUILayout.Button("Undo", GUILayout.Width(60f))) Session.Undo();
+            if (GUILayout.Button("Undo", GUILayout.Width(52f))) Session.Undo();
             GUI.enabled = Session.CanRedo;
-            if (GUILayout.Button("Redo", GUILayout.Width(60f))) Session.Redo();
+            if (GUILayout.Button("Redo", GUILayout.Width(52f))) Session.Redo();
             GUI.enabled = true;
             GUILayout.EndHorizontal();
 
             scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             if (tab == Tab.Masts)
                 Masts();
+            else if (tab == Tab.Stays)
+                Stays();
             else
                 Sails();
             GUILayout.EndScrollView();
@@ -250,22 +352,6 @@ namespace ShipBuilder
             else
                 GUILayout.Label(work.Masts.Count > 0 ? "Pick a mast here, or drag it by its number on the ship." : "She has no masts.", wrapped);
 
-            if (work.Stays.Count > 0)
-            {
-                GUILayout.Space(8f);
-                GUILayout.Label("<b>Stays</b> (they follow their masts; new ones come later)", wrapped);
-                foreach (StaySpec stay in work.Stays.ToList())
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(NameOf(stay), wrapped);
-                    if (GUILayout.Button("Take off", GUILayout.Width(76f)))
-                    {
-                        LayoutEdits.Remove(work, stay);
-                        Session.Touch();
-                    }
-                    GUILayout.EndHorizontal();
-                }
-            }
             GUILayout.Space(8f);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Strip her bare")) Strip();
@@ -350,6 +436,103 @@ namespace ShipBuilder
             GUILayout.EndScrollView();
         }
 
+        // ---- Stays ----
+
+        private void Stays()
+        {
+            ShipLayout work = Session.Work;
+            if (addingStay)
+            {
+                GUILayout.Label("<b>" + (start == null ? "Click where the stay begins" : "Now click where it ends") + "</b>\n\n"
+                                + "On a mast, the deck, the bow or the stern. It snaps to mastheads, to other stays' ends, to where her builders "
+                                + "made stays fast and to the centreline; hold Shift to go without. Empty water still turns the view.", wrapped);
+                GUILayout.BeginHorizontal();
+                if (start != null && GUILayout.Button("Another start"))
+                    start = null;
+                if (GUILayout.Button("Back"))
+                    StopPicking();
+                GUILayout.EndHorizontal();
+                return;
+            }
+            for (int i = 0; i < work.Stays.Count; i++)
+                if (GUILayout.Toggle(work.Stays[i].Name == stayName, $"{i + 1}. {NameOf(work.Stays[i])}", GUI.skin.button))
+                    stayName = work.Stays[i].Name;
+            if (GUILayout.Button("Add a stay..."))
+                addingStay = true;
+            StaySpec stay = work.Stays.FirstOrDefault(s => s.Name == stayName);
+            if (stay != null)
+                StayFields(stay);
+            else
+                GUILayout.Label(work.Stays.Count > 0 ? "Pick a stay here, or by its number on the ship." : "She has no stays.", wrapped);
+        }
+
+        private void StayFields(StaySpec stay)
+        {
+            GUILayout.Space(6f);
+            if (StayMath.Ends(Session.Work, stay, out Vector3 upper, out Vector3 lower))
+            {
+                string cant = StayMath.CantCarry(upper, lower);
+                GUILayout.Label($"{(upper - lower).magnitude:0.0} m long. " + (cant == null ? "It can carry sails." : "It can't carry a sail: " + cant + "."), wrapped);
+            }
+            EndFields(stay, true);
+            EndFields(stay, false);
+            GUILayout.Space(6f);
+            float thick = stay.Radius * 200f;
+            if (stay.Template == null && Number("Thickness", ref thick, 2f, 12f, 1f, "cm"))
+            {
+                stay.Radius = thick / 200f;
+                Session.Touch();
+            }
+            if (GUILayout.Button("Take this stay off" + (stay.Sails.Count > 0 ? ", with its sails" : "")))
+            {
+                LayoutEdits.Remove(Session.Work, stay);
+                Session.Touch();
+            }
+        }
+
+        private void EndFields(StaySpec stay, bool from)
+        {
+            Anchor end = from ? stay.From : stay.To, other = from ? stay.To : stay.From;
+            if (!StayMath.PointOf(Session.Work, end, out Vector3 at) || !StayMath.PointOf(Session.Work, other, out Vector3 far))
+                return;
+            GUILayout.Space(6f);
+            GUILayout.Label($"<b>{(at.y > far.y || at.y == far.y && from ? "Upper" : "Lower")} end</b>: {Where(end)}", wrapped);
+            MastSpec mast = Session.Work.Masts.FirstOrDefault(m => m.Name == end.On);
+            if (mast != null)
+            {
+                if (!(Session.Catalog.Mast(mast.Template) is MastInfo stock))
+                    return;
+                float up = end.At.y * mast.Scale;
+                if (Number("Height on it", ref up, 0f, stock.Length * mast.Scale, 0.05f, "m"))
+                    Fasten(stay, from, StayEnds.OnMast(mast, stock, up));
+                if (GUILayout.Button("At the masthead"))
+                    Fasten(stay, from, StayEnds.OnMast(mast, stock, stock.Length * mast.Scale - StayEnds.HeadGap));
+                return;
+            }
+            Vector3 point = end.At;
+            if (Number("Fore and aft", ref point.z, Session.Stern - 8f, Session.Bow + 8f, 0.05f, "m")
+                | Number("Sideways", ref point.x, -Session.Beam - 1f, Session.Beam + 1f, 0.05f, "m")
+                | Number("Height", ref point.y, -2f, 15f, 0.05f, "m"))
+                Fasten(stay, from, Anchor.Hull(point));
+            if (Mathf.Abs(point.x) > 0.001f && GUILayout.Button("Centreline"))
+                Fasten(stay, from, Anchor.Hull(new Vector3(0f, point.y, point.z)));
+        }
+
+        private void Fasten(StaySpec stay, bool from, Anchor end)
+        {
+            if (from)
+                stay.From = end;
+            else
+                stay.To = end;
+            Session.Touch();
+        }
+
+        private string Where(Anchor end)
+        {
+            MastSpec mast = Session.Work.Masts.FirstOrDefault(m => m.Name == end.On);
+            return mast == null ? "on the hull" : $"mast {Session.Work.Masts.IndexOf(mast) + 1}, {end.At.y * mast.Scale:0.0} m up";
+        }
+
         // ---- Sails ----
 
         private void Sails()
@@ -380,7 +563,10 @@ namespace ShipBuilder
             for (int i = spar.Sails.Count - 1; i >= 0; i--) // as they hang
                 if (GUILayout.Toggle(i == sailIndex, SailName(spar.Sails[i]), GUI.skin.button))
                     sailIndex = i;
-            if (GUILayout.Button("Add a sail..."))
+            string cant = spar is StaySpec stay && StayMath.Ends(work, stay, out Vector3 upper, out Vector3 lower) ? StayMath.CantCarry(upper, lower) : null;
+            if (cant != null)
+                GUILayout.Label("It can't carry a sail: " + cant + ".", wrapped);
+            else if (GUILayout.Button("Add a sail..."))
             {
                 addingSail = true;
                 listScroll = Vector2.zero;
@@ -549,6 +735,7 @@ namespace ShipBuilder
             plate.Apply();
             solid = new GUIStyle { normal = { background = dark } };
             wrapped = new GUIStyle(GUI.skin.label) { wordWrap = true, richText = true };
+            solidText = new GUIStyle(GUI.skin.label) { normal = { background = dark, textColor = Color.white }, padding = new RectOffset(6, 6, 3, 3) };
             bad = new GUIStyle(wrapped) { normal = { textColor = new Color(1f, 0.55f, 0.45f) } };
             good = new GUIStyle(wrapped) { normal = { textColor = new Color(0.6f, 0.95f, 0.6f) } };
             handle = new GUIStyle(GUI.skin.label)

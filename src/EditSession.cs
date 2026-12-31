@@ -26,6 +26,7 @@ namespace ShipBuilder
         public List<Problem> Problems { get; private set; } = new List<Problem>();
         public string Failure { get; private set; }
 
+        private readonly List<Vector3> stayPoints;
         private Rig rig;
         private string shown;
         private bool touched;
@@ -44,6 +45,7 @@ namespace ShipBuilder
             Stern = Edge(Vector3.back);
             Bow = Edge(Vector3.forward);
             Beam = Mathf.Max(1f, Edge(Vector3.right));
+            stayPoints = Hull.StayPoints();
         }
 
         private float Edge(Vector3 way)
@@ -114,6 +116,9 @@ namespace ShipBuilder
             Work.FromStock = false;
             foreach (SparSpec spar in Work.Spars())
                 WinchNeeds.Settle(spar, Catalog, Work);
+            LayoutEdits.FollowStays(ShipLayout.FromJson(shown), Work, Catalog, FitWinches);
+            foreach (StaySpec stay in Work.Stays.Where(s => s.Template == null))
+                stay.Template = StockStayAt(stay);
             if (FitWinches)
                 WinchPlacer.PlaceRest(Work, Catalog, Hull);
             string before = shown;
@@ -364,6 +369,15 @@ namespace ShipBuilder
                 model.localScale = Vector3.one * spec.Scale;
                 model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
             }
+            foreach (StaySpec spec in Work.Stays)
+            {
+                Mast stay = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
+                if (!stay || !StayMath.Ends(Work, spec, out Vector3 upper, out Vector3 lower) || (upper - lower).magnitude < 0.1f)
+                    continue;
+                stay.transform.SetPositionAndRotation(Ship.transform.TransformPoint(upper), Rig.AlongStay(Ship.transform, upper, lower));
+                Transform model = stay.transform.Find("model");
+                model.localScale = new Vector3(1f, 1f, (upper - lower).magnitude / -model.GetComponent<MeshFilter>().sharedMesh.bounds.min.z);
+            }
             foreach (SparSpec spec in Work.Spars())
             {
                 Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
@@ -406,6 +420,29 @@ namespace ShipBuilder
             if (snap && Mathf.Abs(x) < 0.3f)
                 x = 0f;
             Move(mast, x, z);
+        }
+
+        // ---- Stays ----
+
+        /// <summary>What a stay could be made fast to where the mouse points, or null.</summary>
+        public Anchor Pick(Ray mouse, StaySpec moving, bool snap)
+        {
+            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
+            return StayEnds.Pick(Work, Catalog, from, way, Hull.Hit(from, way), stayPoints, moving, snap);
+        }
+
+        /// <summary>One of her own stays that runs just there, fitted or not. Its model is nicer than a made rope.</summary>
+        private MastRef StockStayAt(StaySpec stay)
+        {
+            const float near = 0.25f;
+            if (!StayMath.Ends(Work, stay, out Vector3 upper, out Vector3 lower))
+                return null;
+            Mast stock = Hull.StockStays(Ship).FirstOrDefault(m =>
+            {
+                StayMath.EndsOf(Ship.transform, m, out Vector3 top, out Vector3 bottom);
+                return !StayMath.Reversed(m) && (top - upper).magnitude < near && (bottom - lower).magnitude < near;
+            });
+            return stock ? new MastRef(stock) : null;
         }
 
         public void Move(MastSpec mast, float x, float z) =>

@@ -4,7 +4,7 @@
 - `StockRig` writes a ship's stock rig down as a layout.
 - `Rig` builds a layout on a ship and hides her stock rig. `Rig.Convert`, `Rig.Install` and `Remove` are the ways in and out.
 - `BuiltMast` keeps winches by sail and lays them out the way the game reads them.
-- `StayMath` works out where a stay runs, and `StayMesh` makes its rope.
+- `StayMath` works out where a stay runs, `StayMesh` makes its rope, and `StayEnds` finds what the mouse makes an end fast to.
 - `WinchNeeds` counts the winches each mast needs, and `LayoutRules` says what makes a rig illegal. Both read the game through
   `IRigCatalog`, so the tests can do without it.
 - `LayoutEdits` makes changes to a layout, and `WinchPlacer` fits the winches that are missing. Both read the ship through

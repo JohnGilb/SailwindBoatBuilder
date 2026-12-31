@@ -260,4 +260,121 @@ namespace ShipBuilder.Tests
             LayoutEditsTests.AssertNear(new Vector3(1.5f, 2f, -1f), square.Starboard.Position);
         }
     }
+
+    /// <summary>A mast at z = 0 with its foot at 1 m, 12 m long and 15 cm thick, seen from starboard.</summary>
+    public class StayEndsTests
+    {
+        private static readonly Catalog Game = new Catalog();
+        private static readonly Vector3 Eye = new Vector3(20f, 5f, 0f);
+
+        private static Anchor Pick(ShipLayout layout, Vector3 at, Vector3? hull = null, StaySpec moving = null, bool snap = true, params Vector3[] marks) =>
+            StayEnds.Pick(layout, Game, Eye, (at - Eye).normalized, hull, marks, moving, snap);
+
+        [Test]
+        public void PointingAtAMastGivesTheHeightThere()
+        {
+            Anchor end = Pick(Make.Layout(Make.Mast("m", 0f)), new Vector3(0f, 7f, 0.1f));
+            Assert.AreEqual("m", end.On);
+            Assert.AreEqual(6f, end.At.y, 0.02f);
+            Assert.AreEqual(0f, end.At.x, 0.001f);
+            Assert.IsNull(Pick(Make.Layout(Make.Mast("m", 0f)), new Vector3(0f, 7f, 1f)));
+        }
+
+        [Test]
+        public void HeightIsKeptBeforeScalingAndLeaning()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Scale = 0.5f;
+            mast.Lean = new Vector3(20f, 0f, 0f);
+            Vector3 wanted = mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * 3f);
+            ShipLayout layout = Make.Layout(mast);
+            Anchor end = Pick(layout, wanted);
+            Assert.AreEqual(6f, end.At.y, 0.01f);
+            Assert.IsTrue(StayMath.PointOf(layout, end, out Vector3 point));
+            Assert.Less((point - wanted).magnitude, 0.01f);
+        }
+
+        [Test]
+        public void SnapsToTheMasthead()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            Assert.AreEqual(12f - StayEnds.HeadGap, Pick(layout, new Vector3(0f, 12.9f, 0f)).At.y, 0.001f);
+            Assert.AreEqual(11.9f, Pick(layout, new Vector3(0f, 12.9f, 0f), snap: false).At.y, 0.02f);
+        }
+
+        [Test]
+        public void SnapsToOtherStaysButNotToItself()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            var other = new StaySpec { Name = "s", From = Anchor.OnMast(mast, Vector3.up * 6f), To = Anchor.Hull(new Vector3(0f, 2f, 9f)) };
+            ShipLayout layout = Make.Layout(mast, other);
+            Assert.AreEqual(6f, Pick(layout, new Vector3(0f, 7.2f, 0f)).At.y, 0.001f);
+            Assert.AreEqual(6.2f, Pick(layout, new Vector3(0f, 7.2f, 0f), moving: other).At.y, 0.02f);
+            Assert.AreEqual(9f, Pick(layout, new Vector3(0f, 2.1f, 9.1f)).At.z, 0.001f);
+        }
+
+        [Test]
+        public void TheNearestThingCounts()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            var behind = new Vector3(-2f, 6.8f, 0f);
+            Assert.AreEqual("m", Pick(layout, behind, behind).On);
+            Vector3 before = Eye + (behind - Eye).normalized * 5f;
+            Assert.IsNull(Pick(layout, behind, before).On); // a cabin in the way
+        }
+
+        [Test]
+        public void HullPointsSnapToTheCentrelineAndToMarks()
+        {
+            var point = new Vector3(0.2f, 2f, 8f);
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            Assert.AreEqual(0f, Pick(layout, point, point).At.x);
+            Assert.AreEqual(0.2f, Pick(layout, point, point, snap: false).At.x);
+            var stem = new Vector3(0f, 2.2f, 8.2f);
+            Assert.AreEqual(stem, Pick(layout, point, point, marks: stem).At);
+            Assert.AreEqual(stem, Pick(layout, point, marks: stem).At); // nothing there to point at
+        }
+
+        [Test]
+        public void ShorterStayLowersItsSail()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            SailSpec jib = Make.Jib(11f);
+            StaySpec stay = Make.Stay(mast, jib);
+            ShipLayout layout = Make.Layout(mast, stay), before = ShipLayout.FromJson(layout.ToJson());
+            LayoutEdits.FollowStays(before, layout, Game, true);
+            Assert.AreEqual(11f, jib.Height);
+            stay.To = Anchor.OnMast(mast, Vector3.up * 7f);
+            LayoutEdits.FollowStays(before, layout, Game, true);
+            LayoutEdits.HeightRange(layout, stay, jib, Game, out _, out float most);
+            Assert.AreEqual(most, jib.Height);
+            Assert.IsNotNull(jib.Halyard);
+        }
+
+        [Test]
+        public void HalyardGoesToTheMastThatHoldsTheStayNow()
+        {
+            MastSpec main = Make.Mast("main", 0f), mizzen = Make.Mast("mizzen", -5f);
+            SailSpec jib = Make.Jib(6f);
+            StaySpec stay = Make.Stay(main, jib);
+            ShipLayout layout = Make.Layout(main, mizzen, stay);
+            jib.Halyard.Position = new Vector3(0f, 2.1f, -0.23f);
+            ShipLayout before = ShipLayout.FromJson(layout.ToJson());
+            stay.To = Anchor.OnMast(mizzen, Vector3.up * 11f);
+            LayoutEdits.FollowStays(before, layout, Game, false);
+            Assert.IsNotNull(jib.Halyard); // the Captain fits them by hand
+            LayoutEdits.FollowStays(before, layout, Game, true);
+            Assert.IsNull(jib.Halyard);
+            Assert.IsNotNull(jib.Port);
+        }
+
+        [Test]
+        public void NewStaysGetNamesOfTheirOwn()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            Anchor a = Anchor.Hull(Vector3.zero), b = Anchor.Hull(Vector3.up * 5f);
+            Assert.AreNotEqual(LayoutEdits.AddStay(layout, a, b).Name, LayoutEdits.AddStay(layout, a, b).Name);
+            Assert.AreEqual(layout.Outline(), ShipLayout.FromJson(layout.ToJson()).Outline());
+        }
+    }
 }

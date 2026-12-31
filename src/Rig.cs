@@ -347,13 +347,16 @@ namespace ShipBuilder
 
         private const float StayMassPerMetre = 1f; // as most stock ones
 
+        /// <summary>Local axes the game expects of a stay: z up it, y to starboard.</summary>
+        internal static Quaternion AlongStay(Transform ship, Vector3 upper, Vector3 lower) =>
+            ship.rotation * Quaternion.LookRotation(upper - lower, Vector3.right);
+
         private Mast AddStay(StaySpec spec, Vector3 upper, Vector3 lower)
         {
             Transform ship = refs.transform;
             float length = (upper - lower).magnitude;
             Vector3 top = ship.TransformPoint(upper);
-            // Local axes the game expects of a stay: z up it, y to starboard.
-            Quaternion facing = ship.rotation * Quaternion.LookRotation(upper - lower, Vector3.right);
+            Quaternion facing = AlongStay(ship, upper, lower);
             GameObject made = MakeSpar(spec, top, facing);
             var mast = made.AddComponent<Mast>();
             mast.onlyStaysails = true;

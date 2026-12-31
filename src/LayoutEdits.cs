@@ -111,6 +111,40 @@ namespace ShipBuilder
             Place(layout, mast, catalog, foot, below.Lean, mast.Turn, mast.Scale);
         }
 
+        // ---- Stays ----
+
+        public static StaySpec AddStay(ShipLayout layout, Anchor from, Anchor to)
+        {
+            string name = "built stay";
+            for (int i = 2; layout.Spars().Any(s => s.Name == name); i++)
+                name = "built stay " + i;
+            var stay = new StaySpec { Name = name, From = from, To = to };
+            layout.Stays.Add(stay);
+            return stay;
+        }
+
+        /// <summary>
+        /// After stays were moved, or masts they hold on to. Sails that no longer reach up that far slide down, and with
+        /// refit, a halyard on the mast that held the stay lets go when another mast holds it now.
+        /// </summary>
+        public static void FollowStays(ShipLayout before, ShipLayout layout, IRigCatalog catalog, bool refit)
+        {
+            foreach (StaySpec stay in layout.Stays.Where(s => s.Sails.Count > 0))
+            {
+                if (!StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower))
+                    continue;
+                float length = (upper - lower).magnitude, band = Band(layout, stay, catalog, out _);
+                foreach (SailSpec sail in stay.Sails.Where(s => s.Height > length))
+                    Hang(sail, band);
+                StaySpec old = before.Stays.FirstOrDefault(s => s.Name == stay.Name);
+                MastSpec held = old == null ? null : WinchNeeds.MastOf(before, old, catalog);
+                if (!refit || held == null || WinchNeeds.MastOf(layout, stay, catalog)?.Name == held.Name || !(catalog.Mast(held.Template) is MastInfo stock))
+                    continue;
+                foreach (SailSpec sail in stay.Sails.Where(s => s.Halyard != null && IsOn(held, stock, s.Halyard.Position)))
+                    sail.Halyard = null;
+            }
+        }
+
         /// <summary>Takes a mast or stay off, with its sails and their winches. The stays made fast to a mast go with it.</summary>
         public static void Remove(ShipLayout layout, SparSpec spar)
         {

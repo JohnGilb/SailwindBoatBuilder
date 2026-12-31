@@ -15,7 +15,7 @@ namespace ShipBuilder
         public static bool Ends(ShipLayout layout, StaySpec stay, out Vector3 upper, out Vector3 lower)
         {
             lower = Vector3.zero;
-            if (!Resolve(layout, stay.From, out upper) || !Resolve(layout, stay.To, out lower))
+            if (!PointOf(layout, stay.From, out upper) || !PointOf(layout, stay.To, out lower))
                 return false;
             if (lower.y > upper.y)
             {
@@ -26,7 +26,8 @@ namespace ShipBuilder
             return true;
         }
 
-        private static bool Resolve(ShipLayout layout, Anchor anchor, out Vector3 point)
+        /// <summary>Where an end is. False if its mast isn't there.</summary>
+        public static bool PointOf(ShipLayout layout, Anchor anchor, out Vector3 point)
         {
             point = Vector3.zero;
             if (anchor == null)
