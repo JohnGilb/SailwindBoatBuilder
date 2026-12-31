@@ -18,8 +18,8 @@ namespace ShipBuilder
         /// <summary>Making a stay fast, for each unit of its price.</summary>
         private const float Rigging = 0.25f;
 
-        /// <summary>Off by the config, say.</summary>
-        internal static Func<bool> Charged = () => true;
+        /// <summary>By the config. Unless it is on, building is free.</summary>
+        internal static Func<bool> Charged = () => false;
 
         public struct Item
         {
@@ -244,6 +244,16 @@ namespace ShipBuilder
             return sum;
         }
 
+        /// <summary>
+        /// The yard asks a fee for any order. While building is free, it is waived if there is nothing on the order of the yard's own.
+        /// </summary>
+        /// <param name="total">What the order comes to by now.</param>
+        internal static int FeeForOurs(Shipyard yard, SaveBoatCustomizationData original, int total, bool charged)
+        {
+            int fee = Mathf.RoundToInt(yard.GetShipyardFee() * yard.GetCurrencyRate());
+            return !charged && total == fee && (yard.GetCurrentBoat().GetComponent<Rig>() || Came(original) != null) ? fee : 0;
+        }
+
         internal static List<Item> For(Shipyard yard, SaveBoatCustomizationData original)
         {
             BoatRefs ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
@@ -279,23 +289,24 @@ namespace ShipBuilder
                 Bill.DropRefunds(__instance, ___originalData, ___currentRefunds);
         }
 
-        private static void Postfix(Shipyard __instance, SaveBoatCustomizationData ___originalData, ref int ___currentOrderTotal)
+        private static void Postfix(Shipyard __instance, SaveBoatCustomizationData ___originalData, bool ___shipyardFeeAlreadyCharged, ref int ___currentOrderTotal)
         {
-            if (!Bill.Charged() || !__instance.GetCurrentBoat())
+            if (!__instance.GetCurrentBoat())
                 return;
             List<Bill.Item> bill;
-            int hidden;
+            int hidden, fee;
             try
             {
                 hidden = Bill.ForHidden(__instance);
-                bill = Bill.For(__instance, ___originalData);
+                bill = Bill.Charged() ? Bill.For(__instance, ___originalData) : new List<Bill.Item>();
+                fee = Bill.Charged() ? 0 : Bill.FeeForOurs(__instance, ___originalData, ___currentOrderTotal - hidden, ___shipyardFeeAlreadyCharged);
             }
             catch (Exception e)
             {
                 Debug.LogWarning("[Ship Builder] can't price the rig: " + e.Message); // then it is free, rather than no order at all
                 return;
             }
-            if (bill.Count == 0 && hidden == 0)
+            if (bill.Count == 0 && hidden == 0 && fee == 0)
                 return;
             ShipyardUIOrderText paper = ShipyardUI.instance.shipyardOrderText;
             paper.AddLine(" ");
@@ -309,6 +320,11 @@ namespace ShipBuilder
             {
                 ___currentOrderTotal -= hidden;
                 paper.AddLine((hidden > 0 ? hidden + " off" : -hidden + " more") + ": stock masts aren't fitted now");
+            }
+            if (fee != 0)
+            {
+                ___currentOrderTotal -= fee;
+                paper.AddLine(fee + " off: building is free");
             }
             string currency = PlayerGold.GetCurrencyName(__instance.region);
             paper.SetTotalLine(___currentOrderTotal < 0 ? $"TOTAL: {-___currentOrderTotal} {currency} refund" : $"TOTAL: {___currentOrderTotal} {currency}");

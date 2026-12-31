@@ -4,8 +4,9 @@ Rigs you built with 0.1 carry over. **This is still an alpha: copy your saves be
 
 **New**
 
-- **The bill.** Masts, stays, sails, crow's nests and moved fittings now cost money, at prices worked out from the game's own, and you get half back
-  for what you take off. Tell us if a price seems wrong. Set `Charge for rigs` to false in the config if you'd rather build for free.
+- **Prices, if you want them.** Everything you build is free, now sails too. Set `Charge for building` to true in the config to try prices:
+  masts, stays, sails, crow's nests and moved fittings then cost money, at prices worked out from the game's own, and you get half back
+  for what you take off. Tell us if a price seems wrong.
 - **Shrouds** for every mast, with rungs to climb if you like. Masts over 8 m now need them, and get them by themselves. Masts you
   built in 0.1 are let off until you change them. The rule can be switched off (`Require shrouds`).
 - **Crow's nests** on any mast. One that a mast already has goes along when you move it, also Shipyard Expansion's. Click one from the rungs to climb in, and from inside to get down.
