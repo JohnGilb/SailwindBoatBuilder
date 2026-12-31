@@ -54,7 +54,7 @@ namespace ShipBuilder
         }
 
         /// <summary>Another fitting that it stands in, or null.</summary>
-        internal static FittingInfo InTheWay(ShipLayout layout, FittingSpec spec, FittingInfo info, IEnumerable<FittingInfo> all)
+        public static FittingInfo InTheWay(ShipLayout layout, FittingSpec spec, FittingInfo info, IEnumerable<FittingInfo> all)
         {
             Vector2 Middle(FittingInfo of)
             {
@@ -67,7 +67,7 @@ namespace ShipBuilder
         }
 
         /// <summary>One steers from behind the wheel, looking over it. A pump can be worked from any side.</summary>
-        internal static bool RoomToStand(FittingSpec spec, FittingInfo info, IHull hull)
+        public static bool RoomToStand(FittingSpec spec, FittingInfo info, IHull hull)
         {
             const float step = 0.6f, headroom = 1.6f;
             Vector3[] sides = info.Pump ? new[] { Vector3.back, Vector3.forward, Vector3.left, Vector3.right } : new[] { Vector3.back };
