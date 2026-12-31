@@ -222,6 +222,8 @@ namespace ShipBuilder
             Masts.Clear();
             foreach (DeckFitting fitting in DeckFitting.Of(refs))
                 fitting.PutBack();
+            foreach (GameObject part in hidden.Where(p => p))
+                part.SetActive(true);
             DestroyImmediate(this);
         }
 
@@ -292,8 +294,45 @@ namespace ShipBuilder
                 var option = mast.GetComponent<BoatPartOption>();
                 if (option && option.childOptions != null && !Layout.Masts.Any(m => m.KeepFittings && m.Template.Find() == mast))
                     foreach (GameObject child in option.childOptions.Where(c => c))
+                    {
                         child.SetActive(false);
+                        var fitting = child.GetComponent<BoatPartOption>();
+                        if (fitting && fitting.walkColObject)
+                            fitting.walkColObject.SetActive(false);
+                    }
             }
+            foreach (GameObject part in RigOnTheHull().Where(p => p.activeSelf))
+            {
+                if (!hidden.Contains(part))
+                    hidden.Add(part);
+                part.SetActive(false);
+            }
+        }
+
+        /// <summary>What was hidden though it isn't an option, so that the game won't bring it back itself.</summary>
+        private readonly List<GameObject> hidden = new List<GameObject>();
+
+        /// <summary>
+        /// Rigging that belongs to a mast, though nothing in the game says so: the small dhow's shrouds with their deadeyes, and the
+        /// jong's crow's nests.
+        /// </summary>
+        private List<GameObject> RigOnTheHull()
+        {
+            bool Kept(params string[] masts) => Layout.Masts.Any(m => m.KeepFittings && masts.Contains(m.Template.Name));
+            var names = new List<string>();
+            switch (refs.GetComponent<SaveableObject>().sceneIndex)
+            {
+                case 10:
+                    if (!Kept("mast", "mast_taller"))
+                        names.AddRange(new[] { "Cylinder_002", "static_rig", "static_rig_001" });
+                    break;
+                case 70:
+                    if (!Kept("mast_main_1")) names.Add("crows_nest_mid0");
+                    if (!Kept("mast_main_2")) names.Add("crows_nest_mid1");
+                    break;
+            }
+            return names.Count == 0 ? new List<GameObject>() : new[] { refs.boatModel, WalkedCopy(refs) }.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                .Where(t => names.Contains(t.name)).Select(t => t.gameObject).Distinct().ToList();
         }
 
         /// <summary>
@@ -349,6 +388,12 @@ namespace ShipBuilder
             mast.walkColMast = MakeWalkTwin(template, spec, top, facing);
             Complete(mast, spec, part ? part.mass * spec.Scale * spec.Scale * spec.Scale : 0f,
                 template.transform.InverseTransformPoint(template.mastReefAtt[0].position) * spec.Scale);
+            if (spec.Shrouds != null)
+            {
+                Transform from = reference.transform, to = reference.walkColMast;
+                ShroudBuilder.Build(refs, spec, made.transform, mast.walkColMast, to.TransformPoint(from.InverseTransformPoint(ship.position)),
+                    to.rotation * Quaternion.Inverse(from.rotation) * ship.rotation, new GameCatalog(), meshes);
+            }
             return mast;
         }
 
@@ -425,9 +470,7 @@ namespace ShipBuilder
                 var model = new GameObject("model") { layer = made.layer };
                 model.transform.SetParent(made.transform, false);
                 model.AddComponent<MeshFilter>().sharedMesh = mesh;
-                // The hull's own rope, if she has any.
-                Mast rope = refs.GetComponentsInChildren<Mast>(true).FirstOrDefault(m => m.onlyStaysails && m.GetComponent<MeshRenderer>());
-                model.AddComponent<MeshRenderer>().sharedMaterial = (rope ? rope : reference).GetComponent<MeshRenderer>().sharedMaterial;
+                model.AddComponent<MeshRenderer>().sharedMaterial = ShroudBuilder.Rope(refs);
                 mast.mastHeight = length - StayMath.Fittings;
             }
 
@@ -547,6 +590,12 @@ namespace ShipBuilder
         /// Shrouds and deck blocks hang under the stock masts, shaped for the one place each mast stands. On a mast that
         /// has moved they would end in the air. Flags are cloth, not plain meshes, and stay.
         /// </summary>
+        /// <summary>Something of a stock mast's own goes down from it to the ship's side.</summary>
+        internal static bool HasRopesToTheSide(Mast mast) => mast.GetComponentsInChildren<MeshFilter>(true).Any(m =>
+            m.transform != mast.transform && !m.GetComponentInParent<Sail>() && ReachesAway(mast.transform, m.transform, m.sharedMesh)
+            && Quaternion.Inverse(mast.transform.rotation) * m.transform.TransformVector(m.sharedMesh.bounds.size) is Vector3 size
+            && Mathf.Abs(size.z) > MastLength(mast) * 0.4f);
+
         private static bool ReachesAway(Transform mast, Transform fitting, Mesh mesh)
         {
             if (!mesh)

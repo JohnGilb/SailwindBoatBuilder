@@ -702,6 +702,13 @@ namespace ShipBuilder
                 GUILayout.Label(work.Masts.Count > 0 ? "Pick a mast here, or drag it by its number on the ship." : "She has no masts.", wrapped);
 
             GUILayout.Space(8f);
+            if (ShroudEdits.Required())
+            {
+                bool fit = GUILayout.Toggle(Session.FitShrouds, " Fit shrouds for me where a mast needs them");
+                if (fit && !Session.FitShrouds)
+                    Session.Touch();
+                Session.FitShrouds = fit;
+            }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Strip her bare")) Strip();
             if (GUILayout.Button("Back to stock masts")) Session.GiveBackStock();
@@ -747,14 +754,57 @@ namespace ShipBuilder
                     }
                 GUILayout.EndHorizontal();
             }
-            if (mast.KeepFittings && GUILayout.Button("Take off its shrouds"))
-            {
-                mast.KeepFittings = false;
-                Session.Touch();
-            }
+            Shrouds(mast);
             if (GUILayout.Button("Take this mast off" + (mast.Sails.Count > 0 ? ", with its sails" : "")))
             {
                 LayoutEdits.Remove(Session.Work, mast);
+                Session.Touch();
+            }
+        }
+
+        private void Shrouds(MastSpec mast)
+        {
+            GUILayout.Space(6f);
+            if (mast.KeepFittings)
+            {
+                GUILayout.Label("It has the shrouds her builders gave it.", wrapped);
+                if (GUILayout.Button("Take off its shrouds"))
+                {
+                    mast.KeepFittings = false;
+                    Session.Touch();
+                }
+                return;
+            }
+            ShroudSpec shrouds = mast.Shrouds;
+            if (shrouds == null)
+            {
+                if (GUILayout.Button("Fit shrouds"))
+                {
+                    mast.Shrouds = ShroudEdits.For(Session.Work, mast, Session.Catalog, Session.Hull) ?? new ShroudSpec();
+                    Session.Touch();
+                }
+                return;
+            }
+            GUILayout.Label("<b>Shrouds</b>", wrapped);
+            float ropes = shrouds.Ropes;
+            if (Number("On each side", ref ropes, 1f, ShroudEdits.MostRopes, 1f, ""))
+            {
+                shrouds.Ropes = Mathf.RoundToInt(ropes);
+                Session.Touch();
+            }
+            if (Number("Below the head", ref shrouds.Down, 0f, Session.Catalog.Mast(mast.Template) is MastInfo stock ? stock.Length * mast.Scale * 0.6f : 5f, 0.05f, "m")
+                | Number("Aft of the mast", ref shrouds.Aft, -3f, 6f, 0.05f, "m") | Number("Apart", ref shrouds.Apart, 0.2f, 2f, 0.05f, "m"))
+                Session.Touch();
+            bool climbed = GUILayout.Toggle(shrouds.Ratlines, " With rungs to climb (sails can't swing through)");
+            if (climbed != shrouds.Ratlines)
+            {
+                shrouds.Ratlines = climbed;
+                Session.Touch();
+            }
+            if (GUILayout.Button("Take off its shrouds"))
+            {
+                mast.Shrouds = null;
+                Session.FitShrouds = false; // or they would be back at once
                 Session.Touch();
             }
         }

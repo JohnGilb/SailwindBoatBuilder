@@ -32,6 +32,13 @@ namespace ShipBuilder
                 FittingEdits.Place(moved, info, new Vector3(fitting.At.x, deck, fitting.At.z), fitting.Turn);
                 return Checked(problem, layout, moved, "Set it on the deck", catalog, hull);
             }
+            if (problem.Kind == Fault.NoShrouds)
+            {
+                ShipLayout held = ShipLayout.FromJson(layout.ToJson());
+                MastSpec mast = held.Masts.First(m => m.Name == problem.Spar.Name);
+                mast.Shrouds = ShroudEdits.For(held, mast, catalog, hull);
+                return mast.Shrouds == null ? null : Checked(problem, layout, held, "Fit shrouds", catalog, hull);
+            }
             if (problem.Kind == Fault.Other || problem.Spar == null)
                 return null;
             // A copy keeps the order of everything, so its parts are found by their place.

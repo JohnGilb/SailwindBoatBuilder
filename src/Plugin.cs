@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using BepInEx;
+using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace ShipBuilder
@@ -30,6 +31,9 @@ namespace ShipBuilder
                 RigReport.Note("off, as it couldn't hook into the game: " + e);
                 return;
             }
+            ConfigEntry<bool> shrouds = Config.Bind("Rules", "Require shrouds", true,
+                "Masts more than 8 m high need shrouds to hold them up before the shipyard's order can be confirmed. Ships already built aren't affected.");
+            ShroudEdits.Required = () => shrouds.Value;
             gameObject.AddComponent<EditorWindow>();
             DebugKeys.Install(gameObject, Config);
         }

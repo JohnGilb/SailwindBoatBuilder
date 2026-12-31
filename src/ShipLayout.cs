@@ -135,6 +135,22 @@ namespace ShipBuilder
         public float Scale = 1f;
         /// <summary>Keep the shrouds and deck blocks that were shaped for the stock mast's place.</summary>
         public bool KeepFittings;
+        /// <summary>Shrouds made for it, if any.</summary>
+        public ShroudSpec Shrouds;
+    }
+
+    /// <summary>The ropes that hold a mast up sideways, the same on both sides.</summary>
+    public class ShroudSpec
+    {
+        /// <summary>On each side.</summary>
+        public int Ropes = 2;
+        /// <summary>From the masthead down to where they are made fast, from the mast aft to the foot of the first, and between feet.</summary>
+        public float Down = 0.3f, Aft = 0.5f, Apart = 0.6f;
+        public float Radius = 0.025f;
+        /// <summary>With rungs, to climb them.</summary>
+        public bool Ratlines;
+        /// <summary>Where they end on the ship, the foremost first. Found again whenever the rig changes.</summary>
+        public List<Vector3> Port = new List<Vector3>(), Starboard = new List<Vector3>();
     }
 
     /// <summary>

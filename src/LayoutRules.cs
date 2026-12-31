@@ -8,7 +8,7 @@ namespace ShipBuilder
     public enum Fault
     {
         Other, NoWinch, WinchInMidAir, WinchOutOfReach, WinchesInOnePlace, SpareWinch, MastOffDeck, StayInMidAir, SailTooHigh, SailTooTall,
-        SailsOverlap, Name, FittingOffDeck
+        SailsOverlap, Name, FittingOffDeck, NoShrouds
     }
 
     public class Problem
@@ -73,6 +73,13 @@ namespace ShipBuilder
                 if (hull != null && !Stands(mast))
                     Fail(Fault.MastOffDeck, mast, !hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "doesn't stand on the ship"
                         : mast.Foot.y < hull.DeepestFoot - FootReach ? "goes out through her bottom" : "stands in the air");
+                if (hull != null && ShroudEdits.Required())
+                {
+                    if (ShroudEdits.Lacks(layout, mast, catalog, hull))
+                        Fail(Fault.NoShrouds, mast, "needs shrouds to hold it up");
+                }
+                if (hull != null && mast.Shrouds != null && (mast.Shrouds.Port.Count == 0 || mast.Shrouds.Starboard.Count == 0))
+                    Error(mast, "its shrouds find no rail to be made fast to");
                 if (stock != null)
                     CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
             }

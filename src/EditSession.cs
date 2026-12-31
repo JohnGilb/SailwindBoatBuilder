@@ -23,6 +23,8 @@ namespace ShipBuilder
         /// <summary>Goes up when Work is a new object.</summary>
         public int Generation { get; private set; }
         public bool FitWinches = true;
+        /// <summary>Masts that must have shrouds get them by themselves.</summary>
+        public bool FitShrouds = true;
         /// <summary>Port and starboard sheets are kept alike.</summary>
         public bool Pairs = true;
         public List<Problem> Problems { get; private set; } = new List<Problem>();
@@ -122,6 +124,7 @@ namespace ShipBuilder
             LayoutEdits.FollowStays(ShipLayout.FromJson(shown), Work, Catalog, FitWinches);
             foreach (StaySpec stay in Work.Stays.Where(s => s.Template == null))
                 stay.Template = StockStayAt(stay);
+            ShroudEdits.Follow(Work, Catalog, Hull, FitShrouds);
             if (FitWinches)
                 WinchPlacer.PlaceRest(Work, Catalog, Hull);
             string before = shown;

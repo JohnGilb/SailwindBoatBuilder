@@ -41,6 +41,10 @@ namespace ShipBuilder
         /// </summary>
         public float Reach => System.Math.Max(Below, Length - Band);
         public float Radius;
+        /// <summary>It has shrouds in the base game, whether they belong to it or to the hull.</summary>
+        public bool Shrouds;
+        /// <summary>The scale it has on its own ship.</summary>
+        public float Scale = 1f;
     }
 
     /// <summary>Both give null for what isn't in the game, or no longer.</summary>
@@ -130,7 +134,8 @@ namespace ShipBuilder
         public MastInfo Mast(MastRef template)
         {
             Mast mast = template?.Find();
-            return mast ? new MastInfo { Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast) } : null;
+            return mast ? new MastInfo { Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
+                Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) } : null;
         }
     }
 }

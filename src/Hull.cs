@@ -38,8 +38,22 @@ namespace ShipBuilder
             return true;
         }
 
-        private HashSet<Transform> MastTwins(System.Func<Mast, bool> which = null) =>
-            new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast && (which == null || which(m))).Select(m => m.walkColMast));
+        private HashSet<Transform> twins;
+        private int twinsOf = -1;
+
+        /// <summary>Those of all masts are asked for hundreds of times when shrouds are fitted.</summary>
+        private HashSet<Transform> MastTwins()
+        {
+            if (twinsOf != Time.frameCount)
+            {
+                twins = MastTwins(m => true);
+                twinsOf = Time.frameCount;
+            }
+            return twins;
+        }
+
+        private HashSet<Transform> MastTwins(System.Func<Mast, bool> which) =>
+            new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast && which(m)).Select(m => m.walkColMast));
 
         private float? deepest;
 
@@ -241,6 +255,8 @@ namespace ShipBuilder
 
         /// <summary>The limits lie in gaps between the game's own masts.</summary>
         public static MastGroup SizeOf(float length) => length <= 12f ? MastGroup.Small : length <= 18f ? MastGroup.Medium : MastGroup.Large;
+
+        public static bool IsModded(Mast mast) => IsModded(mast.GetComponentsInParent<BoatRefs>(true)[0], mast);
 
         private static bool IsModded(BoatRefs ship, Mast mast)
         {
