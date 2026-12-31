@@ -45,8 +45,6 @@ namespace ShipBuilder
         public float Radius;
         /// <summary>It has shrouds in the base game, whether they belong to it or to the hull.</summary>
         public bool Shrouds;
-        /// <summary>It has a crow's nest on it now, fitted by the yard.</summary>
-        public bool Nest;
         /// <summary>The scale it has on its own ship.</summary>
         public float Scale = 1f;
         public string Name;
@@ -59,6 +57,9 @@ namespace ShipBuilder
     {
         SailInfo Sail(int prefab);
         MastInfo Mast(MastRef template);
+
+        /// <summary>This stock mast has a crow's nest that the yard fitted.</summary>
+        bool HasNest(MastRef template);
     }
 
     /// <summary>What the rules need to know of the ship. In her frame.</summary>
@@ -117,6 +118,24 @@ namespace ShipBuilder
     public class GameCatalog : IRigCatalog
     {
         private readonly Dictionary<int, SailInfo> sails = new Dictionary<int, SailInfo>();
+        private readonly Dictionary<Mast, float> withoutNest = new Dictionary<Mast, float>();
+        private readonly HashSet<Mast> withNest = new HashSet<Mast>();
+
+        /// <summary>Once seen it counts, as it is hidden when its mast is moved.</summary>
+        public bool HasNest(MastRef template)
+        {
+            const float again = 1f; // seconds
+            Mast mast = template?.Find();
+            if (!mast || withNest.Contains(mast))
+                return mast;
+            if (withoutNest.TryGetValue(mast, out float looked) && Time.unscaledTime < looked + again)
+                return false;
+            withoutNest[mast] = Time.unscaledTime;
+            if (!StockNest.IsOn(mast))
+                return false;
+            withNest.Add(mast);
+            return true;
+        }
 
         public SailInfo Sail(int prefab)
         {
@@ -152,7 +171,7 @@ namespace ShipBuilder
             float size = Rig.MastLength(mast) * mast.transform.lossyScale.z;
             // Some masts can't be ordered in the base game and have no price. This is about what the others cost.
             float price = part && part.basePrice > 0 ? part.basePrice : 8f * size * size;
-            return new MastInfo { Nest = StockNest.IsOn(mast), Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
+            return new MastInfo { Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
                 Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
         }
     }

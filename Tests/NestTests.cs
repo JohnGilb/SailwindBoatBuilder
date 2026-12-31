@@ -5,14 +5,9 @@ namespace ShipBuilder.Tests
 {
     public class NestTests
     {
-        private class WithNest : Catalog, IRigCatalog
+        private class WithNest : Catalog
         {
-            MastInfo IRigCatalog.Mast(MastRef template)
-            {
-                MastInfo info = Mast(template);
-                info.Nest = true;
-                return info;
-            }
+            public override bool HasNest(MastRef template) => true;
         }
 
         [Test]

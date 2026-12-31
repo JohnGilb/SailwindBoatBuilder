@@ -342,8 +342,12 @@ namespace ShipBuilder
                     if (!Kept("mast_main_2")) names.Add("crows_nest_mid1");
                     break;
             }
-            return names.Count == 0 ? new List<GameObject>() : new[] { refs.boatModel, WalkedCopy(refs) }.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
-                .Where(t => names.Contains(t.name)).Select(t => t.gameObject).Distinct().ToList();
+            // Shipyard Expansion's nests go with their masts, too.
+            Mast[] kept = Layout.Masts.Where(m => m.KeepFittings).Select(m => m.Template.Find()).Where(m => m).ToArray();
+            List<GameObject> nests = StockNest.Loose(refs).Where(n => !n.GetComponentInParent<BuiltMast>() && !kept.Any(m => StockNest.IsRound(refs, m, n)))
+                .SelectMany(n => new[] { n, StockNest.Twin(refs, n) }).Where(t => t).Select(t => t.gameObject).ToList();
+            return names.Count == 0 ? nests : new[] { refs.boatModel, WalkedCopy(refs) }.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                .Where(t => names.Contains(t.name)).Select(t => t.gameObject).Concat(nests).Distinct().ToList();
         }
 
         /// <summary>

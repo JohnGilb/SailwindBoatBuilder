@@ -60,7 +60,7 @@ namespace ShipBuilder
             }
             foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
             {
-                NestSpec On(MastSpec mast) => mast == null ? null : NestSpec.On(mast, catalog.Mast(mast.Template));
+                NestSpec On(MastSpec mast) => mast == null ? null : NestSpec.On(mast, catalog);
                 NestSpec old = On(pair.Key), nest = On(pair.Value);
                 if (nest == null && old != null)
                     Add("take off crow's nest", -old.Price * Refund);

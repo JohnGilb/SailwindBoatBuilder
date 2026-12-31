@@ -12,6 +12,7 @@ namespace ShipBuilder.Tests
         /// <summary>The usual 12 m mast, with shrouds in the base game.</summary>
         private class Shrouded : IRigCatalog
         {
+            public bool HasNest(MastRef template) => false;
             public bool InTheGame = true;
             private readonly Catalog game = new Catalog();
             public SailInfo Sail(int prefab) => game.Sail(prefab);

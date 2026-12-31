@@ -22,7 +22,8 @@ namespace ShipBuilder
         public float Mass => MassOfOne * Size * Size * Size;
 
         /// <summary>The one on this mast, also if it is the game's own.</summary>
-        public static NestSpec On(MastSpec mast, MastInfo stock) => mast.Nest ?? (mast.KeepFittings && stock?.Nest == true ? For(mast, stock) : null);
+        public static NestSpec On(MastSpec mast, IRigCatalog catalog) =>
+            mast.Nest ?? (mast.KeepFittings && catalog.HasNest(mast.Template) ? For(mast, catalog.Mast(mast.Template)) : null);
 
         /// <summary>One that fits this mast.</summary>
         public static NestSpec For(MastSpec mast, MastInfo stock)
@@ -36,7 +37,7 @@ namespace ShipBuilder
         }
     }
 
-    /// <summary>The nests that the game's yard fits. The jong's are parts of her hull.</summary>
+    /// <summary>The nests that the game's yard fits. The jong's are parts of her hull, and Shipyard Expansion's stand apart.</summary>
     internal static class StockNest
     {
         private const int Jong = 70;
@@ -46,11 +47,39 @@ namespace ShipBuilder
             if (mast.GetComponentsInChildren<Transform>(true).Any(t => t != mast.transform && t.name.StartsWith("crows_nest") && t.gameObject.activeSelf))
                 return true;
             var ship = mast.GetComponentInParent<BoatRefs>();
+            if (ship && Loose(ship).Any(n => IsRound(ship, mast, n)))
+                return true;
             if (!ship || !ship.boatModel || ship.GetComponent<SaveableObject>().sceneIndex != Jong)
                 return false;
             Transform nest = mast.name == "mast_main_1" ? ship.boatModel.Find("crows_nest_mid0") : mast.name == "mast_main_2" ? ship.boatModel.Find("crows_nest_mid1") : null;
             return nest && nest.gameObject.activeSelf;
         }
+
+        /// <summary>
+        /// Shipyard Expansion's nests that are on her now. Each has all of its ropes and ladders with it. Some options hold one for
+        /// each place of the mast, called like the option and a number.
+        /// </summary>
+        public static List<Transform> Loose(BoatRefs ship)
+        {
+            const string named = "crowsnest";
+            const float lowest = 4f;
+            if (!ship.boatModel)
+                return new List<Transform>();
+            List<Transform> all = ship.boatModel.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith(named) && !t.Cast<Transform>().Any(c => c.name.StartsWith(t.name + "_"))
+                && ship.transform.InverseTransformPoint(t.position).y > lowest).ToList();
+            return all.Where(t => !all.Any(o => o != t && t.IsChildOf(o))).ToList();
+        }
+
+        public static bool IsRound(BoatRefs ship, Mast mast, Transform nest)
+        {
+            const float near = 0.6f;
+            Vector3 off = ship.transform.InverseTransformPoint(nest.position) - ship.transform.InverseTransformPoint(mast.transform.position);
+            return new Vector2(off.x, off.z).magnitude < near;
+        }
+
+        /// <summary>The same in the copy that people walk on.</summary>
+        public static Transform Twin(BoatRefs ship, Transform nest) => !ship.walkCol ? null
+            : ship.walkCol.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == nest.name && (t.parent.name == nest.parent.name || t.parent.name.StartsWith("SE_cols")));
     }
 
     /// <summary>
