@@ -12,6 +12,9 @@
 - `EditSession` is a Captain at work in a yard, with undo; `EditorWindow` shows it. `YardPatches` hold back Confirm and keep the
   mouse to our window. `ExpansionLook` carries what Shipyard Expansion lets one change on a sail.
 - `WinchSpots` finds where a winch goes when one points at the ship, and `CloserYardCamera` lets one get close enough to see it.
+- `Bill` compares the rig with the one she came in with, and adds the difference to the yard's order. `Designs` keeps layouts in files.
+- `DeckFitting` moves the ship's own helms and pumps; `FittingEdits` has their rules.
+- `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.
 - `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
   in that mod's repository: change it there and copy it over.
 - `Records` ties layouts to the game's customization records and to the save.
