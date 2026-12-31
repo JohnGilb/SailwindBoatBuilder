@@ -19,13 +19,13 @@ namespace ShipBuilder
             List<Problem> errors = EditSession.Check(ShipLayout.FromJson(rig.Snapshot()), new GameCatalog(), new Hull(ship)).Where(p => p.Error).ToList();
             if (errors.Count == 0)
                 return true;
-            NotificationUi.instance.ShowNotification("Her rig isn't finished:\n" + errors[0].Text + (errors.Count > 1 ? $"\nand {errors.Count - 1} more" : ""));
+            NotificationUi.instance.ShowNotification("Her rig isn't finished:\n" + errors[0].Whole + (errors.Count > 1 ? $"\nand {errors.Count - 1} more" : ""));
             return false;
         }
     }
 
     /// <summary>
-    /// A sail that hangs as it came may go on touching what it touched, but not masts that are new or have been moved.
+    /// A sail that hangs as it came may go on touching what it touched, but not masts or stays that are new or have been moved.
     /// </summary>
     [HarmonyPatch(typeof(ShipyardSailColChecker), "OnTriggerEnter")]
     internal static class ExcuseStockSails
@@ -38,8 +38,8 @@ namespace ShipBuilder
             var mast = ___sail.GetComponentInParent<BuiltMast>();
             if (!mast || !(mast.Spec is MastSpec spec) || !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || !lines.Spec.AsCame)
                 return true;
-            return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m =>
-                m.GetComponent<BuiltMast>().Spec is MastSpec near && !near.KeepFittings && other.transform.IsChildOf(m.walkColMast));
+            return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m => other.transform.IsChildOf(m.walkColMast)
+                && (m.GetComponent<BuiltMast>().Spec is MastSpec near ? !near.KeepFittings : !((StaySpec)m.GetComponent<BuiltMast>().Spec).AsCame));
         }
     }
 

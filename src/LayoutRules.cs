@@ -10,10 +10,14 @@ namespace ShipBuilder
         public bool Error;
         public SparSpec Spar;
         public string Text;
-        /// <summary>The sails (SailSpec) and winches (WinchSpec) it is about. If there are none, it is about the mast or stay.</summary>
+        /// <summary>The mast or stay that Text goes on to name, if any.</summary>
+        public SparSpec Other;
+        /// <summary>The sails (SailSpec) and winches (WinchSpec) it is about. If there are none, it is about the masts or stays.</summary>
         public object[] Parts = new object[0];
 
-        public override string ToString() => (Error ? "" : "(advice) ") + (Spar != null ? Spar.Name + ": " : "") + Text;
+        public string Whole => Text + (Other != null ? " " + Other.Name : "");
+
+        public override string ToString() => (Error ? "" : "(advice) ") + (Spar != null ? Spar.Name + ": " : "") + Whole;
     }
 
     /// <summary>What makes a rig legal, as far as it can be told from the layout. What needs the ship itself isn't here.</summary>
@@ -22,6 +26,7 @@ namespace ShipBuilder
         private const float Slack = 0.1f; // the game's own
         private const float WinchRoom = 0.1f;
         private const float ShortestStay = 1f;
+        private const float StayRoom = 0.03f; // between the ropes of two stays
 
         /// <summary>How far above or below a surface a mast's foot may be.</summary>
         internal const float FootReach = 0.5f;
@@ -70,6 +75,18 @@ namespace ShipBuilder
                 if (cantCarry != null && stay.Sails.Count > 0)
                     Error(stay, "can't carry a sail: " + cantCarry);
                 CheckHeights(stay, length, 0f);
+                if (hull != null)
+                {
+                    Hold[] holds = new[] { stay.From, stay.To }.Where(a => string.IsNullOrEmpty(a.On)).Select(a => hull.HoldAt(a.At)).ToArray();
+                    if (holds.Contains(Hold.NotFitted))
+                        Error(stay, "one of its ends is on a part of the ship that isn't fitted now");
+                    else if (holds.Contains(Hold.MidAir) && !stay.AsCame)
+                        Error(stay, "one of its ends hangs in mid-air");
+                }
+                foreach (StaySpec other in layout.Stays.Skip(layout.Stays.IndexOf(stay) + 1).Where(o => !o.AsCame || !stay.AsCame))
+                    if (StayMath.Ends(layout, other, out Vector3 otherUpper, out Vector3 otherLower)
+                        && StayMath.Cross(upper, lower, otherUpper, otherLower, stay.Radius + other.Radius + StayRoom))
+                        found.Add(new Problem { Error = true, Spar = stay, Text = "crosses", Other = other });
             }
 
             var winches = new List<KeyValuePair<Need, WinchSpec>>();

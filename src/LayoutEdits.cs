@@ -129,14 +129,17 @@ namespace ShipBuilder
         /// </summary>
         public static void FollowStays(ShipLayout before, ShipLayout layout, IRigCatalog catalog, bool refit)
         {
-            foreach (StaySpec stay in layout.Stays.Where(s => s.Sails.Count > 0))
+            foreach (StaySpec stay in layout.Stays)
             {
                 if (!StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower))
                     continue;
+                StaySpec old = before.Stays.FirstOrDefault(s => s.Name == stay.Name);
+                if (old == null || !StayMath.Ends(before, old, out Vector3 oldUpper, out Vector3 oldLower)
+                    || (upper - oldUpper).magnitude > 0.01f || (lower - oldLower).magnitude > 0.01f)
+                    stay.AsCame = false;
                 float length = (upper - lower).magnitude, band = Band(layout, stay, catalog, out _);
                 foreach (SailSpec sail in stay.Sails.Where(s => s.Height > length))
                     Hang(sail, band);
-                StaySpec old = before.Stays.FirstOrDefault(s => s.Name == stay.Name);
                 MastSpec held = old == null ? null : WinchNeeds.MastOf(before, old, catalog);
                 if (!refit || held == null || WinchNeeds.MastOf(layout, stay, catalog)?.Name == held.Name || !(catalog.Mast(held.Template) is MastInfo stock))
                     continue;

@@ -129,6 +129,8 @@ namespace ShipBuilder
         public Anchor From, To;
         /// <summary>Of the rope, in metres, for a stay that is made.</summary>
         public float Radius = 0.03f;
+        /// <summary>Runs as it did on her stock rig, so it may go on touching what it touched there.</summary>
+        public bool AsCame;
     }
 
     /// <summary>A point that moves with what it is on.</summary>

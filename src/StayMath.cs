@@ -56,6 +56,38 @@ namespace ShipBuilder
             return across > MostAcross ? $"it runs too far across the ship ({across:0}°, at most {MostAcross:0}°)" : null;
         }
 
+        /// <summary>
+        /// True if two stays touch, other than close to an end of both, where they may be made fast together, and also if
+        /// they run in the same place.
+        /// </summary>
+        public static bool Cross(Vector3 upper, Vector3 lower, Vector3 otherUpper, Vector3 otherLower, float room)
+        {
+            const float together = 0.5f, same = 0.1f;
+            if ((upper - otherUpper).magnitude < same && (lower - otherLower).magnitude < same)
+                return true;
+            Closest(upper, lower, otherUpper, otherLower, out Vector3 on, out Vector3 onOther);
+            return (on - onOther).magnitude < room
+                   && !(Mathf.Min((on - upper).magnitude, (on - lower).magnitude) < together
+                        && Mathf.Min((onOther - otherUpper).magnitude, (onOther - otherLower).magnitude) < together);
+        }
+
+        /// <summary>Where two pieces of line come closest.</summary>
+        private static void Closest(Vector3 a, Vector3 aEnd, Vector3 b, Vector3 bEnd, out Vector3 onA, out Vector3 onB)
+        {
+            Vector3 u = aEnd - a, v = bEnd - b, w = a - b;
+            float uu = Vector3.Dot(u, u), uv = Vector3.Dot(u, v), vv = Vector3.Dot(v, v), uw = Vector3.Dot(u, w), vw = Vector3.Dot(v, w);
+            float apart = uu * vv - uv * uv;
+            float s = apart < 0.0001f * uu * vv ? 0f : Mathf.Clamp01((uv * vw - vv * uw) / apart);
+            float t = vv < 0.0001f ? 0f : (uv * s + vw) / vv;
+            if (t < 0f || t > 1f)
+            {
+                t = Mathf.Clamp01(t);
+                s = uu < 0.0001f ? 0f : Mathf.Clamp01((uv * t - uw) / uu);
+            }
+            onA = a + u * s;
+            onB = b + v * t;
+        }
+
         /// <summary>A point in the ship's frame, as an anchor on this mast keeps it.</summary>
         public static Vector3 OnMast(MastSpec mast, Vector3 point) => TurnedBack(mast.Lean, point - mast.Foot) / mast.Scale;
 

@@ -64,6 +64,20 @@ namespace ShipBuilder
         public static Anchor OnMast(MastSpec mast, MastInfo stock, float up) =>
             Anchor.OnMast(mast, Vector3.up * Mathf.Clamp(up / mast.Scale, 0f, stock.Length));
 
+        /// <summary>The nearest of the good places on the hull, or the next one forward (step 1) or aft (-1). Null if there is none.</summary>
+        public static Vector3? Mark(IEnumerable<Vector3> marks, Vector3 at, int step)
+        {
+            const float there = 0.01f;
+            Vector3[] row = marks.OrderBy(m => m.z).ThenBy(m => m.x).ThenBy(m => m.y).ToArray();
+            if (row.Length == 0)
+                return null;
+            int now = System.Array.IndexOf(row, row.OrderBy(m => (m - at).sqrMagnitude).First());
+            int next = step == 0 ? now
+                : (row[now] - at).magnitude < there ? now + step
+                : step > 0 ? System.Array.FindIndex(row, m => m.z > at.z) : System.Array.FindLastIndex(row, m => m.z < at.z);
+            return next < 0 || next >= row.Length ? (Vector3?)null : row[next];
+        }
+
         /// <summary>Where a line of sight passes closest to a mast. False if it looks along the mast, or away from it.</summary>
         private static bool Along(MastSpec mast, float length, Vector3 from, Vector3 way, out float up, out float ahead, out float beside)
         {

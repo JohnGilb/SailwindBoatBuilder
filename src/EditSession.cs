@@ -26,7 +26,9 @@ namespace ShipBuilder
         public List<Problem> Problems { get; private set; } = new List<Problem>();
         public string Failure { get; private set; }
 
-        private readonly List<Vector3> stayPoints;
+        private List<Vector3> stayPoints = new List<Vector3>();
+        public IEnumerable<Vector3> StayPoints => stayPoints;
+        private string fitted;
         private Rig rig;
         private string shown;
         private bool touched;
@@ -45,7 +47,6 @@ namespace ShipBuilder
             Stern = Edge(Vector3.back);
             Bow = Edge(Vector3.forward);
             Beam = Mathf.Max(1f, Edge(Vector3.right));
-            stayPoints = Hull.StayPoints();
         }
 
         private float Edge(Vector3 way)
@@ -246,9 +247,19 @@ namespace ShipBuilder
         private void Sync()
         {
             nextLook = Time.unscaledTime + 0.5f;
-            string now = rig.Snapshot();
+            string now = rig.Snapshot(), fittings = Hull.Fitted();
+            bool refitted = fittings != fitted;
+            if (refitted) // the yard's own menu put a bowsprit on, say
+            {
+                fitted = fittings;
+                stayPoints = Hull.StayPoints();
+            }
             if (now == shown)
+            {
+                if (refitted)
+                    Problems = Check(Work, Catalog, Hull);
                 return;
+            }
             shown = now;
             Work = ShipLayout.FromJson(now);
             Problems = Check(Work, Catalog, Hull);
@@ -297,8 +308,9 @@ namespace ShipBuilder
             {
                 foreach (object part in problem.Parts)
                     parts.UnionWith(part is SailSpec sail ? Looks(Hung(sail).Key) : part is WinchSpec winch ? Looks(WinchOf(winch)) : new Renderer[0]);
-                if (problem.Parts.Length == 0 && problem.Spar != null)
-                    parts.UnionWith(Looks(MastOf(problem.Spar)));
+                if (problem.Parts.Length == 0)
+                    foreach (SparSpec spar in new[] { problem.Spar, problem.Other }.Where(s => s != null))
+                        parts.UnionWith(Looks(MastOf(spar)));
             }
             foreach (Sail sail in rig.Masts.SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()))
             {
@@ -322,7 +334,7 @@ namespace ShipBuilder
         /// <summary>What there is to see of a part, apart from ropes.</summary>
         private static IEnumerable<Renderer> Looks(GameObject part) => !part ? new Renderer[0] :
             part.GetComponentsInChildren<Renderer>().Where(r => r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer)
-                && r.gameObject.layer != 2 && r.sharedMaterial && !r.GetComponent<RopeController>() && !r.GetComponent<RopeEffect>());
+                && r.GetComponentsInParent<ShipyardSailColChecker>(true).Length == 0 && r.sharedMaterial && !r.GetComponent<RopeController>() && !r.GetComponent<RopeEffect>());
 
         private GameObject MastOf(SparSpec spec)
         {

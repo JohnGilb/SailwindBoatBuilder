@@ -514,6 +514,22 @@ namespace ShipBuilder
                 | Number("Sideways", ref point.x, -Session.Beam - 1f, Session.Beam + 1f, 0.05f, "m")
                 | Number("Height", ref point.y, -2f, 15f, 0.05f, "m"))
                 Fasten(stay, from, Anchor.Hull(point));
+            GUILayout.BeginHorizontal();
+            SnapButton("Next one aft", -1);
+            SnapButton("At the nearest fitting", 0);
+            SnapButton("Next one forward", 1);
+            GUILayout.EndHorizontal();
+
+            void SnapButton(string text, int step)
+            {
+                Vector3? mark = StayEnds.Mark(Session.StayPoints, end.At, step);
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && mark != null && (mark.Value - end.At).magnitude > 0.001f;
+                if (GUILayout.Button(text))
+                    Fasten(stay, from, Anchor.Hull(mark.Value));
+                GUI.enabled = enabled;
+            }
+
             if (Mathf.Abs(point.x) > 0.001f && GUILayout.Button("Centreline"))
                 Fasten(stay, from, Anchor.Hull(new Vector3(0f, point.y, point.z)));
         }
@@ -676,7 +692,8 @@ namespace ShipBuilder
                 errors.Count == 0 ? good : wrapped);
         }
 
-        private string Text(Problem problem) => (problem.Spar != null ? NameOf(problem.Spar) + ": " : "") + problem.Text;
+        private string Text(Problem problem) => (problem.Spar != null ? NameOf(problem.Spar) + ": " : "") + problem.Text
+            + (problem.Other != null ? " " + NameOf(problem.Other) : "");
 
         // ---- Small things ----
 

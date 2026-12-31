@@ -13,6 +13,9 @@ namespace ShipBuilder.Tests
         public List<float> Surfaces(float x, float z) => Mathf.Abs(x) > 2f || Mathf.Abs(z) > 10f ? new List<float>()
             : z < -5f ? new List<float> { 3.5f, 1f, 0.9f } : new List<float> { 1f };
 
+        /// <summary>There was a bowsprit from 12 m to 15 m.</summary>
+        public Hold HoldAt(Vector3 point) => point.z > 15f ? Hold.MidAir : point.z > 12f ? Hold.NotFitted : Hold.Firm;
+
         public List<WinchSpec> Winches(Line line)
         {
             WinchSpec At(float x, float y, float z) => new WinchSpec { From = line, Position = new Vector3(x, y, z), Angles = new Vector3(-90f, 180f, 0f) };
@@ -366,6 +369,84 @@ namespace ShipBuilder.Tests
             LayoutEdits.FollowStays(before, layout, Game, true);
             Assert.IsNull(jib.Halyard);
             Assert.IsNotNull(jib.Port);
+        }
+
+        private static StaySpec Stay(string name, MastSpec mast, float up, float forward, float side = 0f) => new StaySpec
+            { Name = name, From = Anchor.OnMast(mast, Vector3.up * up), To = Anchor.Hull(new Vector3(side, 2f, forward)) };
+
+        private static string[] Errors(params SparSpec[] spars) =>
+            LayoutRules.Check(Make.Layout(spars), Game, new Hull()).Where(p => p.Error).Select(p => p.ToString()).ToArray();
+
+        [Test]
+        public void StaysMayNotCross()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            Assert.AreEqual(new[] { "a: crosses b" }, Errors(mast, Stay("a", mast, 11f, 5f), Stay("b", mast, 7f, 9f)));
+            Assert.IsEmpty(Errors(mast, Stay("a", mast, 11f, 9f), Stay("b", mast, 7f, 5f))); // one inside the other
+            Assert.IsEmpty(Errors(mast, Stay("a", mast, 11f, 5f, 1.5f), Stay("b", mast, 7f, 9f, -1.5f))); // side by side
+            Assert.AreEqual(1, Errors(mast, Stay("a", mast, 11f, 9f), Stay("b", mast, 11f, 9f)).Length); // in one place
+        }
+
+        [Test]
+        public void StaysMayShareAnEnd()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            Assert.IsEmpty(Errors(mast, Stay("a", mast, 11f, 5f), Stay("b", mast, 11f, 9f)));
+            Assert.IsEmpty(Errors(mast, Stay("a", mast, 11f, 9f), Stay("b", mast, 7f, 9f)));
+            Assert.IsEmpty(Errors(mast, Stay("a", mast, 11f, 9f), Stay("b", mast, 11f, -9f)));
+        }
+
+        [Test]
+        public void StockStaysMayGoOnCrossingUntilMoved()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            StaySpec a = Stay("a", mast, 11f, 5f), b = Stay("b", mast, 7f, 9f);
+            a.AsCame = b.AsCame = true;
+            Assert.IsEmpty(Errors(mast, a, b));
+            ShipLayout layout = Make.Layout(mast, a, b), before = ShipLayout.FromJson(layout.ToJson());
+            LayoutEdits.FollowStays(before, layout, Game, true);
+            Assert.IsTrue(a.AsCame);
+            a.To = Anchor.Hull(new Vector3(0f, 2f, 6f));
+            LayoutEdits.FollowStays(before, layout, Game, true);
+            Assert.IsFalse(a.AsCame);
+            Assert.IsTrue(b.AsCame);
+            Assert.AreEqual(1, Errors(mast, a, b).Length);
+        }
+
+        [Test]
+        public void StayToABowspritThatIsGone()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            Assert.IsTrue(Errors(mast, Stay("a", mast, 11f, 13f)).Single().Contains("isn't fitted"));
+        }
+
+        [Test]
+        public void StaysMayNotEndInMidAir()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            StaySpec stay = Stay("a", mast, 11f, 16f);
+            Assert.IsTrue(Errors(mast, stay).Single().Contains("mid-air"));
+            stay.AsCame = true;
+            Assert.IsEmpty(Errors(mast, stay));
+        }
+
+        [Test]
+        public void HullEndsSnapToFittings()
+        {
+            var tip = new Vector3(0f, 4f, 12f);
+            var stem = new Vector3(0f, 3f, 8f);
+            Vector3 port = new Vector3(-1f, 1f, 2f), starboard = new Vector3(1f, 1f, 2f);
+            var marks = new[] { stem, starboard, tip, port };
+            var air = new Vector3(0f, 5f, 13.2f);
+            Assert.AreEqual(tip, StayEnds.Mark(marks, air, 0));
+            Assert.AreEqual(tip, StayEnds.Mark(marks, air, -1));
+            Assert.IsNull(StayEnds.Mark(marks, air, 1));
+            Assert.AreEqual(stem, StayEnds.Mark(marks, tip, -1));
+            Assert.AreEqual(starboard, StayEnds.Mark(marks, stem, -1));
+            Assert.AreEqual(port, StayEnds.Mark(marks, starboard, -1));
+            Assert.IsNull(StayEnds.Mark(marks, port, -1));
+            Assert.AreEqual(starboard, StayEnds.Mark(marks, port, 1));
+            Assert.IsNull(StayEnds.Mark(new Vector3[0], air, 0));
         }
 
         [Test]

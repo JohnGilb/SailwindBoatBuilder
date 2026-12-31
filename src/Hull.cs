@@ -36,8 +36,8 @@ namespace ShipBuilder
             return true;
         }
 
-        private HashSet<Transform> MastTwins() =>
-            new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast).Select(m => m.walkColMast));
+        private HashSet<Transform> MastTwins(System.Func<Mast, bool> which = null) =>
+            new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast && (which == null || which(m))).Select(m => m.walkColMast));
 
         public List<float> Surfaces(float x, float z)
         {
@@ -79,6 +79,34 @@ namespace ShipBuilder
             }
             return found;
         }
+
+        public Hold HoldAt(Vector3 point)
+        {
+            const float near = 0.4f;
+            // A bowsprit that carries a spritsail is a mast to the game, and holds stays too.
+            HashSet<Transform> masts = MastTwins(m => !m.onlySquareSails);
+            if (Physics.OverlapSphere(ToWalk(point), HoldReach).Any(c => IsShip(c, masts)) || StayPoints().Any(p => (p - point).magnitude < near))
+                return Hold.Firm;
+            Vector3 at = ship.transform.TransformPoint(point);
+            bool Reaches(Component part) => part.GetComponentsInChildren<MeshFilter>(true).Any(m =>
+            {
+                if (!m.sharedMesh)
+                    return false;
+                Bounds bounds = m.sharedMesh.bounds;
+                Vector3 local = m.transform.InverseTransformPoint(at);
+                return m.transform.TransformVector(bounds.ClosestPoint(local) - local).magnitude < near;
+            });
+            List<BoatPartOption> parts = Fittings(ship).ToList();
+            return parts.Any(p => !p.gameObject.activeInHierarchy && Reaches(p)) && !parts.Any(p => p.gameObject.activeInHierarchy && Reaches(p))
+                ? Hold.NotFitted : Hold.MidAir;
+        }
+
+        /// <summary>All parts one can order for the ship, but for masts and stays.</summary>
+        private static IEnumerable<BoatPartOption> Fittings(BoatRefs ship) => ship.GetComponent<BoatCustomParts>().availableParts
+            .SelectMany(p => p.partOptions).Where(o => o && (!o.GetComponent<Mast>() || o.GetComponent<Mast>().onlySquareSails));
+
+        /// <summary>Which of them are on her now. To notice when that changes.</summary>
+        public string Fitted() => new string(Fittings(ship).Select(o => o.gameObject.activeInHierarchy ? '1' : '0').ToArray());
 
         private static bool IsBetweenMasts(Mast stay)
         {

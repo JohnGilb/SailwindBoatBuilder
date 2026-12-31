@@ -389,8 +389,14 @@ namespace ShipBuilder
                 mast.mastHeight = length - StayMath.Fittings;
             }
 
-            // Nobody walks into a stay, but the swing check of its sails needs a place to stand.
-            mast.walkColMast = MakeTwinObject(spec, top, facing).transform;
+            // As on stock stays: sails on masts must not run into it, and swing only as far as it lets them.
+            GameObject twin = MakeTwinObject(spec, top, facing);
+            var col = twin.AddComponent<CapsuleCollider>();
+            col.direction = 2;
+            col.radius = spec.Radius;
+            col.height = length;
+            col.center = Vector3.back * length / 2f;
+            mast.walkColMast = twin.transform;
             Complete(mast, spec, mass, Vector3.zero);
             return mast;
         }

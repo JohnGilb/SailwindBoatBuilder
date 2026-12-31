@@ -51,10 +51,21 @@ namespace ShipBuilder
     }
 
     /// <summary>What the rules need to know of the ship. In her frame.</summary>
+    public enum Hold
+    {
+        Firm,
+        /// <summary>Nothing is here now, but a part that isn't fitted would reach it: a bowsprit, say.</summary>
+        NotFitted,
+        MidAir
+    }
+
     public interface IHull
     {
         /// <summary>The heights of all surfaces at this place that one could stand on, in any order.</summary>
         List<float> Surfaces(float x, float z);
+
+        /// <summary>Whether a stay can be made fast here.</summary>
+        Hold HoldAt(Vector3 point);
 
         /// <summary>Her own winches of one kind, where her builders put them, as far as there is something there to hold them.</summary>
         List<WinchSpec> Winches(WinchSpec.List line);

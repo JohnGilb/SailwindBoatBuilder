@@ -51,7 +51,7 @@ namespace ShipBuilder
             StayMath.EndsOf(ship, stay, out Vector3 upper, out Vector3 lower);
             var spec = new StaySpec
             {
-                Name = NameFor(stay), Template = new MastRef(stay),
+                Name = NameFor(stay), Template = new MastRef(stay), AsCame = true,
                 From = Hold(upper, layout), To = Hold(lower, layout)
             };
             CaptureSails(ship, stay, spec, stay.transform.lossyScale.z);
