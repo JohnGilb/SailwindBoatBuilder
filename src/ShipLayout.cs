@@ -16,7 +16,7 @@ namespace ShipBuilder
 
     public class ShipLayout
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2; // see LayoutUpgrade
 
         public int Version = CurrentVersion;
         /// <summary>Copied from the ship's stock rig: each mast and stay stands for the stock one it is made from.</summary>

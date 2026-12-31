@@ -65,6 +65,7 @@ namespace ShipBuilder
             try
             {
                 layout = ShipLayout.FromJson(json);
+                LayoutUpgrade.Apply(ship, layout);
             }
             catch (Exception e)
             {

@@ -159,17 +159,6 @@ namespace ShipBuilder
         /// <summary>Which of them are on her now. To notice when that changes.</summary>
         public string Fitted() => new string(Fittings(ship).Select(o => o.gameObject.activeInHierarchy ? '1' : '0').ToArray());
 
-        public MastSpec AsBuilt(MastRef part)
-        {
-            Mast mast = part.Find();
-            if (!mast || !mast.transform.IsChildOf(ship.transform))
-                return null;
-            var option = mast.GetComponent<BoatPartOption>();
-            bool onAnother = option && option.requires != null
-                             && option.requires.Any(r => r && r.GetComponentInChildren<Mast>(true) is Mast below && Rig.IsUpright(below));
-            return onAnother ? null : StockRig.Stand(ship.transform, mast);
-        }
-
         private static bool IsBetweenMasts(Mast stay)
         {
             var option = stay.GetComponent<BoatPartOption>();
@@ -266,7 +255,7 @@ namespace ShipBuilder
                 {
                     Mesh mesh = mast.GetComponent<MeshFilter>().sharedMesh;
                     float scale = mast.transform.lossyScale.z;
-                    if (seen.Add(mesh.name + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
+                    if (seen.Add(mesh.name + Rig.MastLength(mast).ToString("0.0") + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
                         all.Add(new MastTemplate
                         {
                             Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale

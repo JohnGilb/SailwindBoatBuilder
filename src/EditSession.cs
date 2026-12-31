@@ -428,7 +428,7 @@ namespace ShipBuilder
                     continue;
                 stay.transform.SetPositionAndRotation(Ship.transform.TransformPoint(upper), Rig.AlongStay(Ship.transform, upper, lower));
                 Transform model = stay.transform.Find("model");
-                model.localScale = new Vector3(1f, 1f, (upper - lower).magnitude / -model.GetComponent<MeshFilter>().sharedMesh.bounds.min.z);
+                model.localScale = new Vector3(1f, 1f, (upper - lower).magnitude / (SparShape.Read(model.gameObject, out SparShape shape) ? shape.Length : 1f));
             }
             foreach (SparSpec spec in Work.Spars())
             {

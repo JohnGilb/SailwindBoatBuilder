@@ -498,11 +498,11 @@ namespace ShipBuilder
             }
             else
             {
-                Bounds bounds = template.GetComponent<MeshFilter>().sharedMesh.bounds;
+                SparShape.Read(template.gameObject, out SparShape shape);
                 var col = twin.AddComponent<CapsuleCollider>();
                 col.direction = 2;
-                col.center = bounds.center * spec.Scale;
-                col.height = bounds.size.z * spec.Scale;
+                col.center = shape.Center * spec.Scale;
+                col.height = (shape.Length + shape.Above) * spec.Scale;
                 col.radius = MastRadius(template) * spec.Scale;
             }
 
@@ -555,18 +555,10 @@ namespace ShipBuilder
         private const float FittingReach = 1f;
 
         /// <summary>Some bowsprits have their model elsewhere.</summary>
-        private static bool HasModel(Mast template) => template.GetComponent<MeshFilter>() && template.GetComponent<MeshFilter>().sharedMesh;
-
         public static float MastLength(Mast template) =>
-            HasModel(template) ? -template.GetComponent<MeshFilter>().sharedMesh.bounds.min.z : template.mastHeight;
+            SparShape.Read(template.gameObject, out SparShape shape) ? shape.Length : template.mastHeight;
 
-        public static float MastRadius(Mast template)
-        {
-            if (!HasModel(template))
-                return 0.1f;
-            Vector3 extents = template.GetComponent<MeshFilter>().sharedMesh.bounds.extents;
-            return Mathf.Min(extents.x, extents.y);
-        }
+        public static float MastRadius(Mast template) => SparShape.Read(template.gameObject, out SparShape shape) ? shape.Radius : 0.1f;
 
         /// <summary>The mast's looks and its cloth collider, without its sails, ropes and game parts.</summary>
         private static Transform CopyModel(Mast template, bool keepFittings, Transform parent)

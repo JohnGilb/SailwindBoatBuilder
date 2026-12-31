@@ -101,8 +101,8 @@ namespace ShipBuilder
         /// <summary>The ends of a stock stay. Its origin is at the top; the rope hangs down its own z axis.</summary>
         public static void EndsOf(Transform ship, Mast stay, out Vector3 upper, out Vector3 lower)
         {
-            Bounds rope = stay.GetComponent<MeshFilter>().sharedMesh.bounds;
-            float far = Reversed(stay) ? rope.max.z : rope.min.z;
+            SparShape.Read(stay.gameObject, out SparShape rope);
+            float far = Reversed(stay) ? rope.Above : -rope.Length;
             Vector3 origin = ship.InverseTransformPoint(stay.transform.position);
             Vector3 end = ship.InverseTransformPoint(stay.transform.TransformPoint(Vector3.forward * far));
             upper = origin.y >= end.y ? origin : end;
@@ -112,8 +112,8 @@ namespace ShipBuilder
         /// <summary>One stock stay lies the other way round (the large dhow's low mainstay), so its model can't be used as is.</summary>
         public static bool Reversed(Mast stay)
         {
-            Bounds rope = stay.GetComponent<MeshFilter>().sharedMesh.bounds;
-            return rope.max.z > -rope.min.z;
+            SparShape.Read(stay.gameObject, out SparShape rope);
+            return rope.Above > rope.Length;
         }
 
         // As Quaternion.Euler turns a point (z, then x, then y). That one only works inside the game, and these are tested outside.

@@ -93,6 +93,17 @@ namespace ShipBuilder
             return foot;
         }
 
+        /// <summary>
+        /// For a mast that turns out to be longer than was thought: its top stays where it is, and so does what is made fast to it.
+        /// </summary>
+        /// <param name="longer">Before scaling.</param>
+        public static void Lengthen(ShipLayout layout, MastSpec mast, float longer)
+        {
+            mast.Foot -= StayMath.Turned(mast.Lean, Vector3.up * longer * mast.Scale);
+            foreach (Anchor end in layout.Stays.SelectMany(s => new[] { s.From, s.To }).Where(a => a != null && a.On == mast.Name))
+                end.At += Vector3.up * longer;
+        }
+
         private static void Carry(PointSpec point, float grown, float turned)
         {
             if (point != null)

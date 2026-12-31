@@ -159,18 +159,9 @@ namespace ShipBuilder
 
             bool Stands(MastSpec mast) =>
                 StandsOnShip(mast, hull, catalog)
-                || IsAsBuilt(mast, hull.AsBuilt(mast.Template))
                 || layout.Masts.Any(o => o != mast && catalog.Mast(o.Template) != null
                                          && LayoutEdits.IsOn(o, catalog.Mast(o.Template), mast.Foot));
         }
-
-        /// <summary>
-        /// Her builders' own place for it will do. Some ship mods make a mast from several models, and we measure its foot from
-        /// one of them (the Starling's).
-        /// </summary>
-        private static bool IsAsBuilt(MastSpec mast, MastSpec built) =>
-            built != null && (mast.Foot - built.Foot).magnitude < 0.01f && Mathf.Abs(mast.Scale - built.Scale) < 0.001f
-            && Vector3.Angle(StayMath.Turned(mast.Lean, Vector3.up), StayMath.Turned(built.Lean, Vector3.up)) < 0.1f;
 
         /// <summary>
         /// On something, or down through a deck: on many ships there is no collider under the foot of a mast that goes down to

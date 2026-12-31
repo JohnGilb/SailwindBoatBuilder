@@ -21,10 +21,6 @@ namespace ShipBuilder.Tests
 
         public float DeepestFoot => -2f;
 
-        /// <summary>Her own mast that has no foot we can find.</summary>
-        public MastSpec Own;
-        public MastSpec AsBuilt(MastRef part) => Own;
-
         public bool Fitted = true;
         public bool IsFitted(MastRef part) => Fitted;
 
@@ -166,15 +162,32 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
-        public void HerOwnMastMayStayWhereItWas()
+        public void HiddenModelDoesntMeasureAMast()
         {
-            MastSpec mast = Make.Mast("m", 0f);
-            mast.Foot = new Vector3(0f, 8f, 0f);
-            bool Stands(MastSpec own) => !LayoutRules.Check(Make.Layout(mast), Game, new Hull { Own = own }).Any(p => p.Text.Contains("in the air"));
-            Assert.IsFalse(Stands(null));
-            Assert.IsTrue(Stands(new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Scale = mast.Scale }));
-            Assert.IsFalse(Stands(new MastSpec { Foot = mast.Foot + new Vector3(0f, 0f, 0.5f), Lean = mast.Lean, Scale = mast.Scale }));
-            Assert.IsFalse(Stands(new MastSpec { Foot = mast.Foot, Lean = new Vector3(10f, 0f, 0f), Scale = mast.Scale }));
+            Assert.IsTrue(SparShape.UseCollider(false, 6.2f, 24.3f)); // the Starling's mast
+            Assert.IsTrue(SparShape.UseCollider(false, 4.1f, 14.8f)); // and her forestay
+            Assert.IsFalse(SparShape.UseCollider(true, 6.2f, 24.3f));
+            Assert.IsFalse(SparShape.UseCollider(false, 17.2f, 12.8f)); // the sanbuq's, if another mod hid it
+            Assert.IsFalse(SparShape.UseCollider(false, 0.5f, 0f));
+        }
+
+        [Test]
+        public void LongerMastKeepsItsTopAndItsStays()
+        {
+            MastSpec mast = Make.Mast("m", 0f), other = Make.Mast("other", 4f);
+            mast.Lean = new Vector3(-5f, 0f, 0f);
+            mast.Scale = 1.5f;
+            ShipLayout layout = Make.Layout(mast, other);
+            StaySpec stay = LayoutEdits.AddStay(layout, Anchor.OnMast(mast, new Vector3(0f, 6f, 0f)), Anchor.OnMast(other, new Vector3(0f, 2f, 0f)));
+            Assert.IsTrue(StayMath.PointOf(layout, stay.From, out Vector3 from) & StayMath.PointOf(layout, stay.To, out Vector3 to));
+            Vector3 Top(float length) => mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * length * mast.Scale);
+            Vector3 top = Top(6f);
+            LayoutEdits.Lengthen(layout, mast, 18f);
+            AssertNear(top, Top(24f));
+            StayMath.PointOf(layout, stay.From, out Vector3 newFrom);
+            StayMath.PointOf(layout, stay.To, out Vector3 newTo);
+            AssertNear(from, newFrom);
+            AssertNear(to, newTo);
         }
 
         [Test]

@@ -90,14 +90,18 @@ namespace ShipBuilder
 
         private static StaySpec CaptureStay(Transform ship, Mast stay, ShipLayout layout)
         {
-            StayMath.EndsOf(ship, stay, out Vector3 upper, out Vector3 lower);
-            var spec = new StaySpec
-            {
-                Name = NameFor(stay), Template = new MastRef(stay), AsCame = true,
-                From = Hold(upper, layout), To = Hold(lower, layout)
-            };
+            var spec = new StaySpec { Name = NameFor(stay), Template = new MastRef(stay), AsCame = true };
+            Fasten(ship, stay, spec, layout);
             CaptureSails(ship, stay, spec, stay.transform.lossyScale.z);
             return spec;
+        }
+
+        /// <summary>Its ends go where those of the stock stay are.</summary>
+        internal static void Fasten(Transform ship, Mast stay, StaySpec spec, ShipLayout layout)
+        {
+            StayMath.EndsOf(ship, stay, out Vector3 upper, out Vector3 lower);
+            spec.From = Hold(upper, layout);
+            spec.To = Hold(lower, layout);
         }
 
         private static Anchor Hold(Vector3 end, ShipLayout layout)
@@ -111,7 +115,7 @@ namespace ShipBuilder
         {
             Mast stock = mast.Template.Find();
             // Some have a pole above what counts as their top, and stays are made fast to that.
-            float pole = Mathf.Max(0f, stock.GetComponent<MeshFilter>().sharedMesh.bounds.max.z);
+            float pole = SparShape.Read(stock.gameObject, out SparShape shape) ? Mathf.Max(0f, shape.Above) : 0f;
             return StayMath.DistanceToMast(mast, Rig.MastLength(stock) + pole, point);
         }
 
