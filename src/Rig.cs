@@ -582,6 +582,59 @@ namespace ShipBuilder
             return copy.transform;
         }
 
+        // ---- Shapes only, for a preview ----
+
+        /// <summary>A stock mast as it would look on the ship, in green.</summary>
+        internal static GameObject MastGhost(BoatRefs ship, MastRef template, Vector3 foot, float scale)
+        {
+            Mast mast = template.Find();
+            GameObject holder = Holder(ship.transform);
+            holder.transform.localPosition = foot + Vector3.up * MastLength(mast) * scale;
+            holder.transform.localRotation = Upright;
+            Transform model = CopyModel(mast, false, holder.transform);
+            model.localPosition = Vector3.zero;
+            model.localRotation = Quaternion.identity;
+            model.localScale = Vector3.one * scale;
+            Ghost.Paint(holder);
+            holder.SetActive(true);
+            return holder;
+        }
+
+        /// <summary>A sail as it would hang on one of our masts, set, in green.</summary>
+        /// <param name="down">From the top of the mast's band to the top of the sail.</param>
+        internal static GameObject SailGhost(Mast mast, SailSpec sail, float down)
+        {
+            GameObject holder = Holder(mast.transform);
+            holder.transform.localPosition = Vector3.back * down;
+            GameObject copy = Instantiate(PrefabsDirectory.instance.sails[sail.Prefab], holder.transform);
+            copy.transform.localPosition = Vector3.zero;
+            copy.transform.localRotation = Quaternion.identity;
+            var made = copy.GetComponent<Sail>();
+            bool square = made.squareSail;
+            Transform frame = made.cloth.transform.parent;
+            // As the game sizes them (Sail.ChangeScale).
+            Vector3 was = frame.localScale, at = frame.localPosition;
+            frame.localScale = square ? new Vector3(sail.ScaleZ, sail.ScaleY, sail.ScaleZ) : Vector3.one * sail.ScaleY;
+            frame.localPosition = new Vector3(at.x / was.x * frame.localScale.x, 0f, at.z / was.y * frame.localScale.y);
+            var reefing = copy.GetComponent<ReefEffectAnimUniversal>();
+            if (reefing && reefing.furledSail)
+                DestroyImmediate(reefing.furledSail.gameObject);
+            foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(c => c is RopeEffect || c is RopeController || c is ShipyardSailColChecker).ToList())
+                if (part && part.gameObject != copy)
+                    DestroyImmediate(part.gameObject);
+            Ghost.Paint(holder);
+            holder.SetActive(true);
+            return holder;
+        }
+
+        private static GameObject Holder(Transform parent)
+        {
+            var holder = new GameObject("ship builder preview");
+            holder.SetActive(false);
+            holder.transform.SetParent(parent, false);
+            return holder;
+        }
+
         private static Transform Point(Transform parent, string name, Vector3 at)
         {
             var point = new GameObject(name).transform;

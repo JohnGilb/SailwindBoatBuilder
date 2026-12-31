@@ -36,7 +36,7 @@ namespace ShipBuilder
         private Anchor start, pointed; // of the stay being added: its first end, and what the mouse is on
         private SailCategory category = SailCategory.gaff;
         private List<MastTemplate> templates;
-        private List<string> yardErrors = new List<string>();
+        private List<Problem> yardErrors = new List<Problem>();
         private float nextErrors;
         private int seen;
         private readonly Outlines outlines = new Outlines();
@@ -46,7 +46,7 @@ namespace ShipBuilder
         private string noReport;
         private GameObject judged;
         private bool fit;
-        private GUIStyle solid, solidText, wrapped, bad, good, handle;
+        private GUIStyle solid, solidText, wrapped, bad, good, handle, small, badLine, noteLine;
         private Texture2D dark;
 
         private float Scale => Mathf.Max(1f, Screen.height / 900f);
@@ -55,7 +55,11 @@ namespace ShipBuilder
         /// <summary>Over our window or right below it, where Black Box's own reaches: a click there isn't meant for the ship.</summary>
         private bool OverCorner => Mouse.x >= window.x && Mouse.y >= window.y;
 
-        private void OnDestroy() => outlines.Clear();
+        private void OnDestroy()
+        {
+            outlines.Clear();
+            ghost.Clear();
+        }
 
 #if DEBUG
         internal void Resume(EditSession session) { Session = session; Open = true; tab = Tab.Sails; }
@@ -73,7 +77,10 @@ namespace ShipBuilder
             if (!fit)
                 boat = null;
             if (!boat || !Open)
+            {
                 outlines.Clear();
+                ghost.Clear();
+            }
             if (!boat)
             {
                 Session = null;
@@ -94,6 +101,7 @@ namespace ShipBuilder
             if (!Session.Started)
             {
                 outlines.Clear();
+                ghost.Clear();
                 return;
             }
             if (tab != Tab.Winches)
@@ -116,6 +124,188 @@ namespace ShipBuilder
                 outlines.Show(Session.Ship, Session.Conflicts());
                 yardErrors = Session.SailErrors(NameOf).ToList();
             }
+            LookForFixes();
+            ShowGhost();
+        }
+
+        // ---- What the mouse is on in a list ----
+
+        private readonly Ghost ghost = new Ghost();
+        private object hovered; // a mast to order, or the prefab of a sail
+
+        private struct Offer
+        {
+            public object Thing;
+            public string Spar;
+            public int Generation;
+        }
+
+        private void ShowGhost()
+        {
+            if (tab == Tab.Masts && addingMast && hovered is MastTemplate mast)
+                ghost.Show(new Offer { Thing = mast, Generation = Session.Generation }, () => Session.Preview(mast));
+            else if (tab == Tab.Sails && addingSail && hovered is int prefab && Session.Work.Spars().FirstOrDefault(s => s.Name == sparName) is SparSpec spar)
+                ghost.Show(new Offer { Thing = prefab, Spar = sparName, Generation = Session.Generation }, () => Session.Preview(spar, prefab));
+            else
+                ghost.Clear();
+        }
+
+        /// <summary>A line in a list. While the mouse is on it, what it stands for is shown on the ship.</summary>
+        private bool Offered(string text, object thing)
+        {
+            bool taken = GUILayout.Button(text);
+            if (Event.current.type == EventType.Repaint)
+            {
+                Vector2 mouse = Event.current.mousePosition;
+                // Lines that are scrolled out of the list are still there.
+                if (GUILayoutUtility.GetLastRect().Contains(mouse) && mouse.y >= listScroll.y && mouse.y < listScroll.y + listHeight)
+                    hoveredNow = thing;
+            }
+            return taken;
+        }
+
+        private object hoveredNow;
+        private float listHeight;
+
+        private void BeginOffers(float height)
+        {
+            listHeight = height;
+            hoveredNow = null;
+            listScroll = GUILayout.BeginScrollView(listScroll, GUILayout.Height(height));
+        }
+
+        private void EndOffers()
+        {
+            GUILayout.EndScrollView();
+            if (Event.current.type == EventType.Repaint)
+                hovered = hoveredNow;
+        }
+
+        // ---- Problems ----
+
+        /// <summary>How many errors, and how many notes, the window has room for.</summary>
+        private const int ErrorsShown = 6, NotesShown = 2;
+
+        private List<Problem> looked;
+        private readonly Dictionary<Problem, Fix> fixes = new Dictionary<Problem, Fix>();
+
+        private List<Problem> Errors()
+        {
+            var seenTexts = new HashSet<string>();
+            return Session.Problems.Where(p => p.Error).Concat(yardErrors).Where(p => seenTexts.Add(Text(p))).ToList();
+        }
+
+        private IEnumerable<Problem> Notes() => Session.Problems.Where(p => !p.Error).Take(NotesShown);
+
+        /// <summary>One a frame, as each takes a few milliseconds.</summary>
+        private void LookForFixes()
+        {
+            if (!ReferenceEquals(looked, Session.Problems))
+            {
+                looked = Session.Problems;
+                fixes.Clear();
+            }
+            if (Session.Changing || Input.GetMouseButton(0))
+                return;
+            Problem next = Errors().Take(ErrorsShown).Concat(Notes()).FirstOrDefault(p => p.Kind != Fault.Other && !fixes.ContainsKey(p));
+            if (next != null)
+                fixes[next] = Session.FixFor(next);
+        }
+
+        /// <summary>Opens the page a problem is on, picks what it is about, and turns the camera there.</summary>
+        private void GoTo(Problem problem)
+        {
+            addingMast = addingSail = false;
+            StopPicking();
+            StopPlacing();
+            object part = problem.Parts.FirstOrDefault();
+            Need need = problem.Kind == Fault.NoWinch ? Needs().FirstOrDefault(n => n.Sail == part && n.Line == problem.Line)
+                : part is WinchSpec ? Needs().FirstOrDefault(n => n.Winch == problem.Parts.Last()) : null;
+            var focus = new List<object>(problem.Parts);
+            if (need != null)
+            {
+                tab = Tab.Winches;
+                PickLine(need);
+                placing = !need.Met;
+                if (placing)
+                {
+                    // Where winches go: the lower part of its mast.
+                    SparSpec by = WinchNeeds.ByMast(Session.Work, Session.Catalog).First(m => m.Value.Any(n => n.Sail == need.Sail)).Key;
+                    focus = new List<object> { new WinchSpec { Position = by is MastSpec mast ? mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * 1.5f) : ((SpritSpec)by).At } };
+                }
+            }
+            else if (part is SailSpec sail)
+            {
+                tab = Tab.Sails;
+                SparSpec on = Session.Work.Spars().FirstOrDefault(s => s.Sails.Contains(sail));
+                sparName = on?.Name;
+                sailIndex = on?.Sails.IndexOf(sail) ?? -1;
+            }
+            else if (problem.Spar is MastSpec)
+            {
+                tab = Tab.Masts;
+                mastName = problem.Spar.Name;
+            }
+            else if (problem.Spar is StaySpec)
+            {
+                tab = Tab.Stays;
+                stayName = problem.Spar.Name;
+            }
+            else
+            {
+                tab = Tab.Sails;
+                sparName = problem.Spar?.Name;
+            }
+            if (focus.Count == 0)
+                focus.AddRange(new object[] { problem.Spar, problem.Other });
+            Focus("problem " + Text(problem), focus);
+        }
+
+        // ---- Views ----
+
+        /// <summary>The part of the screen's width that our window leaves free.</summary>
+        private float FreeShare => Mathf.Clamp(window.x * Scale / Screen.width, 0.3f, 1f);
+
+        private void Focus(string name, IEnumerable<object> parts)
+        {
+            if (Session.Whereabouts(parts, out Vector3 center, out float radius))
+                YardView.Go(name, YardView.Close(center, Mathf.Max(radius, 0.4f), FreeShare, Session.Hull));
+        }
+
+        /// <summary>What is picked on this page, or null.</summary>
+        private object Picked()
+        {
+            ShipLayout work = Session.Work;
+            switch (tab)
+            {
+                case Tab.Masts: return work.Masts.FirstOrDefault(m => m.Name == mastName);
+                case Tab.Stays: return work.Stays.FirstOrDefault(s => s.Name == stayName);
+                case Tab.Winches: return Chosen()?.Winch;
+                default:
+                    SparSpec spar = work.Spars().FirstOrDefault(s => s.Name == sparName);
+                    return spar != null && sailIndex >= 0 && sailIndex < spar.Sails.Count ? (object)spar.Sails[sailIndex] : spar;
+            }
+        }
+
+        private void Views()
+        {
+            GUILayout.BeginHorizontal();
+            void View(string name, Vector3 look)
+            {
+                if (GUILayout.Button(name, small))
+                    YardView.Go(name, YardView.Whole(Session.Ship.transform, Session.Whole(), look, FreeShare));
+            }
+            View("Port", Vector3.right);
+            View("Starboard", Vector3.left);
+            View("Bow", Vector3.back);
+            View("Stern", Vector3.forward);
+            View("Top", Vector3.down);
+            object picked = Picked();
+            GUI.enabled = picked != null;
+            if (GUILayout.Button("Focus", small))
+                Focus("focus " + picked.GetHashCode(), new[] { picked });
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
         }
 
         // ---- Handles on the ship ----
@@ -406,6 +596,7 @@ namespace ShipBuilder
             if (GUILayout.Button("Redo", GUILayout.Width(52f))) Session.Redo();
             GUI.enabled = true;
             GUILayout.EndHorizontal();
+            Views();
 
             scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             if (tab == Tab.Masts)
@@ -465,6 +656,7 @@ namespace ShipBuilder
             if (GUILayout.Button("Add a mast..."))
             {
                 templates = templates ?? MastTemplate.All();
+                group = group ?? OwnGroup();
                 addingMast = true;
                 listScroll = Vector2.zero;
             }
@@ -532,6 +724,17 @@ namespace ShipBuilder
             }
         }
 
+        private MastGroup? group;
+
+        /// <summary>That of her own main mast, or whatever there is.</summary>
+        private MastGroup OwnGroup()
+        {
+            float longest = Session.Ship.GetComponentsInChildren<Mast>(true).Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>())
+                .Select(m => Rig.MastLength(m) * m.transform.lossyScale.z).DefaultIfEmpty(0f).Max();
+            MastGroup own = MastTemplate.SizeOf(longest);
+            return templates.Any(t => t.Group == own) ? own : templates[0].Group;
+        }
+
         private void MastMenu()
         {
             GUILayout.BeginHorizontal();
@@ -539,23 +742,23 @@ namespace ShipBuilder
             if (GUILayout.Button("Back", GUILayout.Width(56f)))
                 addingMast = false;
             GUILayout.EndHorizontal();
-            listScroll = GUILayout.BeginScrollView(listScroll, GUILayout.Height(420f));
-            string ship = null;
-            foreach (MastTemplate template in templates)
-            {
-                if (template.Ship != ship)
-                    GUILayout.Label("<b>" + (ship = template.Ship) + "</b>", wrapped);
-                if (GUILayout.Button($"{template.Name}, {template.Length:0} m"))
+            GUILayout.BeginHorizontal();
+            foreach (MastGroup each in templates.Select(t => t.Group).Distinct().OrderBy(g => g))
+                if (GUILayout.Toggle(group == each, each.ToString(), GUI.skin.button) && group != each)
                 {
-                    Vector3 foot = LayoutEdits.FreeSpot(Session.Work, Session.Hull, Session.Stern, Session.Bow);
-                    MastSpec mast = LayoutEdits.AddMast(Session.Work, template.Ref, foot);
-                    mast.Scale = template.Scale;
-                    mastName = mast.Name;
+                    group = each;
+                    listScroll = Vector2.zero;
+                }
+            GUILayout.EndHorizontal();
+            BeginOffers(420f);
+            foreach (MastTemplate template in templates.Where(t => t.Group == group).OrderBy(t => t.Length))
+                if (Offered($"{template.Name}, {template.Ship}, {template.Length:0} m{(template.Modded ? ", " + MastTemplate.SizeOf(template.Length).ToString().ToLower() : "")}", template))
+                {
+                    mastName = Session.NewMast(Session.Work, template).Name;
                     addingMast = false;
                     Session.Touch();
                 }
-            }
-            GUILayout.EndScrollView();
+            EndOffers();
         }
 
         // ---- Stays ----
@@ -902,17 +1105,17 @@ namespace ShipBuilder
                         category = kind;
                 GUILayout.EndHorizontal();
             }
-            listScroll = GUILayout.BeginScrollView(listScroll, GUILayout.Height(340f));
+            BeginOffers(340f);
             foreach (Sail prefab in sails.Where(s => s.category == category))
-                if (GUILayout.Button(prefab.sailName))
+                if (Offered(prefab.sailName, prefab.prefabIndex))
                 {
-                    SailSpec sail = LayoutEdits.AddSail(Session.Work, spar, prefab.prefabIndex, Session.Yard.availableSailColors[0], Session.Catalog);
+                    SailSpec sail = Session.NewSail(Session.Work, spar, prefab.prefabIndex);
                     // They are listed from the lowest up once she is rebuilt.
                     sailIndex = spar.Sails.Count(s => s != sail && s.Height <= sail.Height);
                     addingSail = false;
                     Session.Touch();
                 }
-            GUILayout.EndScrollView();
+            EndOffers();
         }
 
         // ---- Foot of the window ----
@@ -920,15 +1123,26 @@ namespace ShipBuilder
         private void Footer()
         {
             GUILayout.Space(4f);
-            List<string> errors = Session.Problems.Where(p => p.Error).Select(Text).Concat(yardErrors).Distinct().ToList();
-            foreach (string error in errors.Take(6))
-                GUILayout.Label(error, bad);
-            if (errors.Count > 6)
-                GUILayout.Label($"and {errors.Count - 6} more", bad);
-            foreach (Problem advice in Session.Problems.Where(p => !p.Error).Take(2))
-                GUILayout.Label("Note: " + Text(advice), wrapped);
+            List<Problem> errors = Errors();
+            foreach (Problem error in errors.Take(ErrorsShown))
+                Line(error, Text(error), badLine);
+            if (errors.Count > ErrorsShown)
+                GUILayout.Label($"and {errors.Count - ErrorsShown} more", bad);
+            foreach (Problem advice in Notes())
+                Line(advice, "Note: " + Text(advice), noteLine);
             GUILayout.Label(errors.Count == 0 ? "Her rig is sound. The yard's Confirm keeps it." : "Confirm waits until these are settled.",
                 errors.Count == 0 ? good : wrapped);
+        }
+
+        /// <summary>A click on a problem goes there. One with a simple cure has a button for that beside it.</summary>
+        private void Line(Problem problem, string text, GUIStyle style)
+        {
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(text, style))
+                GoTo(problem);
+            if (fixes.TryGetValue(problem, out Fix fix) && fix != null && GUILayout.Button(fix.Label, small, GUILayout.ExpandWidth(false)))
+                Session.Apply(fix.Layout);
+            GUILayout.EndHorizontal();
         }
 
         private string Text(Problem problem) => (problem.Spar != null ? NameOf(problem.Spar) + ": " : "") + problem.Text
@@ -994,6 +1208,12 @@ namespace ShipBuilder
             solidText = new GUIStyle(GUI.skin.label) { normal = { background = dark, textColor = Color.white }, padding = new RectOffset(6, 6, 3, 3) };
             bad = new GUIStyle(wrapped) { normal = { textColor = new Color(1f, 0.55f, 0.45f) } };
             good = new GUIStyle(wrapped) { normal = { textColor = new Color(0.6f, 0.95f, 0.6f) } };
+            small = new GUIStyle(GUI.skin.button) { fontSize = 11, padding = new RectOffset(5, 5, 3, 3) };
+            var lit = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+            lit.SetPixel(0, 0, new Color(1f, 1f, 1f, 0.12f));
+            lit.Apply();
+            badLine = new GUIStyle(bad) { hover = { background = lit, textColor = new Color(1f, 0.75f, 0.65f) } };
+            noteLine = new GUIStyle(wrapped) { hover = { background = lit, textColor = Color.white } };
             handle = new GUIStyle(GUI.skin.label)
                 { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, normal = { background = plate, textColor = Color.black } };
         }

@@ -240,7 +240,7 @@ namespace ShipBuilder
             text.AppendLine(Count(session.Work));
             text.AppendLine(session.Work.Outline());
             List(text, "problems", session.Problems.Select(p => p.ToString()));
-            List(text, "the yard's errors", session.SailErrors(spar => spar.Name));
+            List(text, "the yard's errors", session.SailErrors(spar => spar.Name).Select(p => p.Text));
         }
 
         private static void List(StringBuilder text, string title, IEnumerable<string> lines)

@@ -32,6 +32,12 @@ namespace ShipBuilder
         {
             Shipyard yard = GameState.currentShipyard;
             if (!yard || !BoatCamera.on || !GameState.currentBoat)
+            {
+                YardView.Stop();
+                return;
+            }
+            height = ___camHeight;
+            if (YardView.Fly(__instance, ___centerEye, ref ___zoomLevel, ref ___currentPosOffset))
                 return;
             float was = -__state.Zoom;
             // Not by a hook on UpdateZoom: that is small enough to end up inside Update, where the hook isn't called.
@@ -42,7 +48,7 @@ namespace ShipBuilder
                 offset += Approach(yard, eye, eye.parent.position, was, now, ___camHeight);
             if (Input.GetMouseButton(1))
                 offset += (__instance.transform.right * Input.GetAxis("Mouse X") * 3f + __instance.transform.up * Input.GetAxis("Mouse Y") * 2f) * Nearness(now);
-            offset = new Vector3(Mathf.Clamp(offset.x, -Aside, Aside), Mathf.Clamp(offset.y, Lowest, Highest), Mathf.Clamp(offset.z, -Aside, Aside));
+            offset = Within(offset);
 
             ___zoomLevel = -now;
             ___currentPosOffset = offset;
@@ -54,6 +60,14 @@ namespace ShipBuilder
         private static float Nearness(float distance) => Mathf.Min(1f, distance / GameClosest);
 
         private static float Height(float distance, float height) => height * Nearness(distance);
+
+        private static float height = 2f;
+
+        /// <summary>How far above the point it turns about the eye is, at this distance.</summary>
+        internal static float Height(float distance) => Height(distance, height);
+
+        internal static Vector3 Within(Vector3 offset) => new Vector3(
+            Mathf.Clamp(offset.x, -Aside, Aside), Mathf.Clamp(offset.y, Lowest, Highest), Mathf.Clamp(offset.z, -Aside, Aside));
 
         /// <param name="scroll">How far the game would go, in metres; more is closer.</param>
         /// <param name="others">What the game and other mods made of it.</param>

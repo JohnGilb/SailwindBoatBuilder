@@ -217,12 +217,31 @@ namespace ShipBuilder
         }
     }
 
+    public enum MastGroup { Small, Medium, Large, Modded }
+
     /// <summary>A mast one can order.</summary>
     public class MastTemplate
     {
         public MastRef Ref;
         public string Ship, Name;
         public float Length, Scale;
+        /// <summary>Not in the base game: from another mod's ship, or added to one of the game's by a mod.</summary>
+        public bool Modded;
+
+        public MastGroup Group => Modded ? MastGroup.Modded : SizeOf(Length);
+
+        /// <summary>The limits lie in gaps between the game's own masts.</summary>
+        public static MastGroup SizeOf(float length) => length <= 12f ? MastGroup.Small : length <= 18f ? MastGroup.Medium : MastGroup.Large;
+
+        private static bool IsModded(BoatRefs ship, Mast mast)
+        {
+            if (!ShipNames.ContainsKey(ship.GetComponent<SaveableObject>().sceneIndex))
+                return true;
+            for (Transform part = mast.transform; part && part != ship.transform; part = part.parent)
+                if (part.name.StartsWith("SE_")) // Shipyard Expansion's
+                    return true;
+            return false;
+        }
 
         private static readonly Dictionary<int, string> ShipNames = new Dictionary<int, string>
         {
@@ -258,7 +277,8 @@ namespace ShipBuilder
                     if (seen.Add(mesh.name + Rig.MastLength(mast).ToString("0.0") + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
                         all.Add(new MastTemplate
                         {
-                            Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale
+                            Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale,
+                            Modded = IsModded(ship, mast)
                         });
                 }
             return all;

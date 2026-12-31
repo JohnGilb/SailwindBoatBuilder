@@ -314,7 +314,7 @@ namespace ShipBuilder
         /// What the yard itself has against a sail, apart from what our own rules say. It finds out by swinging each sail,
         /// which takes a while.
         /// </summary>
-        public IEnumerable<string> SailErrors(Func<SparSpec, string> nameOf)
+        public IEnumerable<Problem> SailErrors(Func<SparSpec, string> nameOf)
         {
             if (!rig)
                 yield break;
@@ -323,16 +323,21 @@ namespace ShipBuilder
                 {
                     Sail sail = hung.GetComponent<Sail>();
                     ShipyardSailColChecker checker = sail.GetComponent<SailConnections>().colChecker;
+                    Problem Wrong(string text) => new Problem
+                    {
+                        Error = true, Text = sail.sailName + text, Spar = Work.Spars().FirstOrDefault(s => s.Name == mast.name),
+                        Parts = Work.Spars().SelectMany(s => s.Sails).Where(s => Hung(s).Key == hung).Cast<object>().ToArray()
+                    };
                     if (checker.checking)
-                        yield return sail.sailName + ": seeing if it can swing...";
+                        yield return Wrong(": seeing if it can swing...");
                     else if (checker.IsObstructed())
-                        yield return sail.sailName + " hits " + string.Join(" and ", NameObstructions.Of(checker, rig.Masts).Select(name =>
+                        yield return Wrong(" hits " + string.Join(" and ", NameObstructions.Of(checker, rig.Masts).Select(name =>
                         {
                             SparSpec spar = Work.Spars().FirstOrDefault(s => s.Name == name);
                             return spar == null ? "the ship" : name == mast.name ? "its own mast's shrouds" : nameOf(spar);
-                        }).Distinct().ToArray());
+                        }).Distinct().ToArray()));
                     else if (checker.IsCollidingWithSail())
-                        yield return sail.sailName + " hits another sail";
+                        yield return Wrong(" hits another sail");
                 }
         }
 
@@ -370,6 +375,92 @@ namespace ShipBuilder
             }
             return parts;
         }
+
+        // ---- Where things are, for the camera ----
+
+        /// <summary>The middle of the parts and how far they reach from there, in the world. False if there is nothing to see.</summary>
+        public bool Whereabouts(IEnumerable<object> parts, out Vector3 center, out float radius)
+        {
+            Bounds? all = null;
+            foreach (object part in parts.Where(p => p != null))
+                foreach (Bounds box in BoxesOf(part))
+                {
+                    Bounds sum = all ?? box;
+                    sum.Encapsulate(box);
+                    all = sum;
+                }
+            center = all?.center ?? Vector3.zero;
+            radius = all?.extents.magnitude ?? 0f;
+            return all != null;
+        }
+
+        private IEnumerable<Bounds> BoxesOf(object part)
+        {
+            if (part is WinchSpec winch)
+                return new[] { new Bounds(Ship.transform.TransformPoint(winch.Position), Vector3.one * 0.5f) };
+            return (part is SailSpec sail ? Looks(Hung(sail).Key) : part is SpritSpec sprit ? new Renderer[0] : Looks(MastOf((SparSpec)part))).Select(r => r.bounds)
+                .Concat(part is SpritSpec at ? new[] { new Bounds(Ship.transform.TransformPoint(at.At), Vector3.one * 2f) } : new Bounds[0]);
+        }
+
+        /// <summary>The ship with her rig, from the waterline up. In her frame.</summary>
+        public Bounds Whole()
+        {
+            var box = new Bounds();
+            box.SetMinMax(new Vector3(-Beam, 0f, Stern), new Vector3(Beam, 5f, Bow));
+            if (Work == null)
+                return box;
+            foreach (MastSpec mast in Work.Masts)
+                box.Encapsulate(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * (Catalog.Mast(mast.Template)?.Length ?? 0f) * mast.Scale));
+            foreach (StaySpec stay in Work.Stays)
+                if (StayMath.Ends(Work, stay, out Vector3 upper, out Vector3 lower))
+                {
+                    box.Encapsulate(upper);
+                    box.Encapsulate(lower);
+                }
+            return box;
+        }
+
+        // ---- Previews of what isn't there yet ----
+
+        public MastSpec NewMast(ShipLayout layout, MastTemplate template)
+        {
+            MastSpec mast = LayoutEdits.AddMast(layout, template.Ref, LayoutEdits.FreeSpot(layout, Hull, Stern, Bow));
+            mast.Scale = template.Scale;
+            return mast;
+        }
+
+        public SailSpec NewSail(ShipLayout layout, SparSpec spar, int prefab) =>
+            LayoutEdits.AddSail(layout, spar, prefab, Yard.availableSailColors[0], Catalog);
+
+        public GameObject Preview(MastTemplate template)
+        {
+            MastSpec mast = NewMast(ShipLayout.FromJson(Work.ToJson()), template);
+            return Rig.MastGhost(Ship, mast.Template, mast.Foot, mast.Scale);
+        }
+
+        public GameObject Preview(SparSpec spar, int prefab)
+        {
+            Mast mast = rig.Masts.FirstOrDefault(m => m.name == spar.Name);
+            if (!mast)
+                return null;
+            ShipLayout copy = ShipLayout.FromJson(Work.ToJson());
+            SparSpec same = copy.Spars().First(s => s.Name == spar.Name);
+            SailSpec sail = NewSail(copy, same, prefab);
+            return Rig.SailGhost(mast, sail, LayoutEdits.Band(copy, same, Catalog, out _) - sail.Height);
+        }
+
+        /// <summary>Another layout in place of what is being worked on.</summary>
+        public void Apply(ShipLayout layout)
+        {
+            Work = layout;
+            Generation++;
+            Touch();
+        }
+
+        /// <summary>A simple cure for a problem, or null. Takes a few milliseconds.</summary>
+        public Fix FixFor(Problem problem) => touched || !rig ? null : LayoutFixes.For(problem, Work, Catalog, Hull, stayPoints);
+
+        public bool Changing => touched;
 
         /// <summary>What there is to see of a part, apart from ropes.</summary>
         private static IEnumerable<Renderer> Looks(GameObject part) => !part ? new Renderer[0] :
