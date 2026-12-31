@@ -1,0 +1,53 @@
+using System;
+using System.Linq;
+using BepInEx;
+using HarmonyLib;
+
+namespace ShipBuilder
+{
+    /// <summary>Installs the hooks and the editor. Ships are only changed from the editor, or if their save says so.</summary>
+    [BepInPlugin(Id, "Ship Builder", "0.0.1")]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Id = "com.zorkinian.shipbuilder";
+
+        private const int Tries = 3;
+
+        private void Awake()
+        {
+            try
+            {
+                Install(Id);
+            }
+            catch (Exception e)
+            {
+                // Half of the hooks would be worse than none: they keep our rigs out of the game's own save.
+                new Harmony(Id).UnpatchSelf();
+                Logger.LogError("Ship Builder is off, as it couldn't hook into the game. Restarting may help. " + e);
+                return;
+            }
+            gameObject.AddComponent<EditorWindow>();
+            DebugKeys.Install(gameObject, Config);
+        }
+
+        /// <summary>
+        /// Harmony was once seen to fail on a hook that had worked in every start before, so each gets a few tries.
+        /// </summary>
+        public static Harmony Install(string id)
+        {
+            var harmony = new Harmony(id);
+            foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly).Where(t => t.GetCustomAttributes(typeof(HarmonyPatch), false).Length > 0))
+                for (int attempt = 1; ; attempt++)
+                    try
+                    {
+                        harmony.CreateClassProcessor(type).Patch();
+                        break;
+                    }
+                    catch (Exception e) when (attempt < Tries)
+                    {
+                        UnityEngine.Debug.LogWarning($"[Ship Builder] {type.Name} failed to install, trying again: {e.GetBaseException().Message}");
+                    }
+            return harmony;
+        }
+    }
+}

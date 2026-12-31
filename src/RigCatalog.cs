@@ -1,0 +1,98 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>What the rules need to know of a sail prefab.</summary>
+    public class SailInfo
+    {
+        public string Name;
+        public bool Halyard, Middle, Port, Starboard;
+        public bool Square, Staysail, Gaff;
+        /// <summary>On a stock mast it may hang below the bottom of the sail band, where the mast allows it.</summary>
+        public bool Low;
+        /// <summary>From its top to its bottom at scale 1.</summary>
+        public float Height;
+        /// <summary>The size it comes in.</summary>
+        public float Scale = 1f;
+
+        public bool Has(WinchSpec.List line)
+        {
+            switch (line)
+            {
+                case WinchSpec.List.Halyard: return Halyard;
+                case WinchSpec.List.Middle: return Middle;
+                case WinchSpec.List.Port: return Port;
+                default: return Starboard;
+            }
+        }
+    }
+
+    /// <summary>What the rules need to know of a stock mast, before scaling.</summary>
+    public class MastInfo
+    {
+        /// <summary>From foot to head.</summary>
+        public float Length;
+        /// <summary>The height sails may use, and how far below it some may reach.</summary>
+        public float Band, Below;
+        /// <summary>
+        /// How far below the band sails may hang on a mast of ours: to its foot. The band ends higher, above the deck and
+        /// houses of the ship the mast was made for. What is in the way on this ship shows when the yard swings the sail.
+        /// </summary>
+        public float Reach => System.Math.Max(Below, Length - Band);
+        public float Radius;
+    }
+
+    /// <summary>Both give null for what isn't in the game, or no longer.</summary>
+    public interface IRigCatalog
+    {
+        SailInfo Sail(int prefab);
+        MastInfo Mast(MastRef template);
+    }
+
+    /// <summary>What the rules need to know of the ship. In her frame.</summary>
+    public interface IHull
+    {
+        /// <summary>The heights of all surfaces at this place that one could stand on, in any order.</summary>
+        List<float> Surfaces(float x, float z);
+
+        /// <summary>Her own winches of one kind, where her builders put them, as far as there is something there to hold them.</summary>
+        List<WinchSpec> Winches(WinchSpec.List line);
+    }
+
+    public class GameCatalog : IRigCatalog
+    {
+        private readonly Dictionary<int, SailInfo> sails = new Dictionary<int, SailInfo>();
+
+        public SailInfo Sail(int prefab)
+        {
+            if (!sails.TryGetValue(prefab, out SailInfo info))
+                sails[prefab] = info = Read(prefab);
+            return info;
+        }
+
+        private static SailInfo Read(int prefab)
+        {
+            GameObject[] all = PrefabsDirectory.instance.sails;
+            GameObject made = prefab >= 0 && prefab < all.Length ? all[prefab] : null;
+            if (!made)
+                return null;
+            Sail sail = made.GetComponent<Sail>();
+            SailConnections lines = made.GetComponent<SailConnections>();
+            return new SailInfo
+            {
+                Name = sail.sailName, Square = sail.squareSail, Low = sail.UseExtendedMastHeight(),
+                Staysail = sail.category == SailCategory.staysail, Gaff = sail.category == SailCategory.gaff,
+                Halyard = lines.reefController, Middle = lines.angleControllerMid,
+                Port = lines.angleControllerLeft, Starboard = lines.angleControllerRight,
+                Scale = sail.GetScaleY(), Height = sail.installHeight / sail.GetScaleY()
+            };
+        }
+
+        public MastInfo Mast(MastRef template)
+        {
+            Mast mast = template?.Find();
+            return mast ? new MastInfo { Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast) } : null;
+        }
+    }
+}

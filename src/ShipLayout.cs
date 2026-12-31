@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    // Everything needed to build a rig again, saved as JSON. Positions are metres in the ship's own frame (x to starboard,
+    // y up, z forward) unless said otherwise.
+    //
+    // Not Unity's JsonUtility: it silently leaves out the types of a mod loaded at run time. And no [Serializable]: with it,
+    // .NET's serializer skips the constructors, so that a value missing from an older save would be zero, not its default.
+
+    public class ShipLayout
+    {
+        public const int CurrentVersion = 1;
+
+        public int Version = CurrentVersion;
+        /// <summary>Copied from the ship's stock rig: each mast and stay stands for the stock one it is made from.</summary>
+        public bool FromStock;
+        public List<MastSpec> Masts = new List<MastSpec>();
+        public List<StaySpec> Stays = new List<StaySpec>();
+
+        /// <summary>Everything that carries sails.</summary>
+        public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>());
+
+        public string ToJson()
+        {
+            using (var stream = new MemoryStream())
+            {
+                new DataContractJsonSerializer(typeof(ShipLayout)).WriteObject(stream, this);
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
+        }
+
+        public static ShipLayout FromJson(string json)
+        {
+            ShipLayout layout;
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
+                layout = (ShipLayout)new DataContractJsonSerializer(typeof(ShipLayout)).ReadObject(stream);
+            if (layout == null || layout.Version < 1 || layout.Version > CurrentVersion)
+                throw new FormatException("unknown layout version " + layout?.Version);
+            return layout;
+        }
+
+        /// <summary>
+        /// What is in it, without the measures. For comparing: the text of a layout changes when it is read back, as a
+        /// negative zero (the same angle) loses its sign.
+        /// </summary>
+        public string Outline() => string.Join("\n", Spars().Select(m => $"{m.Slot} {m.Name} {m.Template?.Name}: " + string.Join(", ",
+            m.Sails.Select(s => $"{s.Prefab} {s.Halyard != null}{s.Middle != null}{s.Port != null}{s.Starboard != null}").ToArray())).ToArray());
+    }
+
+    /// <summary>A stock mast to copy, on any ship.</summary>
+    public class MastRef
+    {
+        public int Ship;
+        public int Slot;
+        public string Name;
+
+        public MastRef() { }
+
+        public MastRef(Mast mast)
+        {
+            // Masts that aren't fitted are switched off, and only this way of asking reaches past them.
+            Ship = mast.GetComponentsInParent<SaveableObject>(true)[0].sceneIndex;
+            Slot = mast.orderIndex;
+            Name = mast.name;
+        }
+
+        private static readonly Dictionary<string, Mast> Found = new Dictionary<string, Mast>();
+
+        public Mast Find()
+        {
+            string key = Ship + "/" + Slot + "/" + Name;
+            if (!Found.TryGetValue(key, out Mast mast) || !mast)
+                Found[key] = mast = Search();
+            return mast;
+        }
+
+        private Mast Search()
+        {
+            // Ships that are far away are switched off, so ask for those too. Names repeat on some ships, and slots may
+            // change when a mod is updated.
+            Mast[] named = Resources.FindObjectsOfTypeAll<BoatRefs>()
+                .Where(b => b.gameObject.scene.IsValid() && b.GetComponent<SaveableObject>() && b.GetComponent<SaveableObject>().sceneIndex == Ship)
+                .SelectMany(b => b.GetComponentsInChildren<Mast>(true))
+                .Where(m => m.name == Name && !m.GetComponent<BuiltMast>()).ToArray();
+            return named.FirstOrDefault(m => m.orderIndex == Slot) ?? named.FirstOrDefault();
+        }
+    }
+
+    /// <summary>A mast or a stay. The game treats both as masts.</summary>
+    public abstract class SparSpec
+    {
+        /// <summary>Unique on the ship, and never changed: Virtual Crew knows sails by it, and stays hold on to it.</summary>
+        public string Name;
+        /// <summary>
+        /// Its place in the game's list of masts. Must never change once given: other mods keep sail data by it. -1: none yet.
+        /// </summary>
+        public int Slot = -1;
+        public MastRef Template;
+        public List<SailSpec> Sails = new List<SailSpec>();
+    }
+
+    public class MastSpec : SparSpec
+    {
+        /// <summary>Where the bottom of the mast stands.</summary>
+        public Vector3 Foot;
+        /// <summary>Degrees. x: rake, positive leans the top forward. z: sideways, positive leans it to port.</summary>
+        public Vector3 Lean;
+        /// <summary>Degrees about the mast's own axis. Turns the model only, never the sails.</summary>
+        public float Turn;
+        public float Scale = 1f;
+        /// <summary>Keep the shrouds and deck blocks that were shaped for the stock mast's place.</summary>
+        public bool KeepFittings;
+    }
+
+    /// <summary>
+    /// A stay between two points. Its template is a stock stay that fits there; without one, or once it no longer fits, a
+    /// new one is made.
+    /// </summary>
+    public class StaySpec : SparSpec
+    {
+        /// <summary>Which is the higher end doesn't matter.</summary>
+        public Anchor From, To;
+        /// <summary>Of the rope, in metres, for a stay that is made.</summary>
+        public float Radius = 0.03f;
+    }
+
+    /// <summary>A point that moves with what it is on.</summary>
+    public class Anchor
+    {
+        /// <summary>The name of a mast of ours, or nothing for the hull and what is fixed to it.</summary>
+        public string On;
+        /// <summary>
+        /// On the hull: in the ship's frame. On a mast: from its foot, y up the mast, before the mast is leaned and scaled.
+        /// </summary>
+        public Vector3 At;
+
+        public static Anchor Hull(Vector3 at) => new Anchor { At = at };
+        public static Anchor OnMast(MastSpec mast, Vector3 at) => new Anchor { On = mast.Name, At = at };
+    }
+
+    public class SailSpec
+    {
+        public int Prefab;
+        /// <summary>Metres from the bottom of the mast's sail band to the top of the sail.</summary>
+        public float Height;
+        public float ScaleY = 1f, ScaleZ = 1f;
+        public int Color;
+        /// <summary>The swing limits below are known. If not, they are measured once the ship is in play.</summary>
+        public bool Measured;
+        public float MinAngle = -89f, MaxAngle = 89f;
+        public WinchSpec Halyard, Middle, Port, Starboard;
+        /// <summary>Where the halyard passes the mast, from the masthead in the mast's frame. Default: as on the stock mast.</summary>
+        public PointSpec HalyardPoint, HalyardPoint2;
+        /// <summary>Where the middle sheet meets the deck. Default: at its winch.</summary>
+        public PointSpec SheetPoint;
+        public SailLook Look;
+        /// <summary>
+        /// Hangs as it did on her stock rig. Shipyards never check a fitted sail again, so some of those touch the roof.
+        /// </summary>
+        public bool AsCame;
+
+        public WinchSpec Winch(WinchSpec.List line)
+        {
+            switch (line)
+            {
+                case WinchSpec.List.Halyard: return Halyard;
+                case WinchSpec.List.Middle: return Middle;
+                case WinchSpec.List.Port: return Port;
+                default: return Starboard;
+            }
+        }
+    }
+
+    public class PointSpec
+    {
+        public Vector3 At;
+
+        public PointSpec() { }
+        public PointSpec(Vector3 at) { At = at; }
+    }
+
+    public class WinchSpec
+    {
+        public enum List { Halyard, Middle, Port, Starboard }
+
+        // The stock winch to copy: a mast, and a place in one of its lists.
+        public MastRef Mast;
+        public List From;
+        public int Index;
+        public Vector3 Position;
+        /// <summary>Degrees in the ship's frame. Its z axis points away from what the winch is mounted on.</summary>
+        public Vector3 Angles;
+
+        public static GPButtonRopeWinch[] ListOf(Mast mast, List list)
+        {
+            switch (list)
+            {
+                case List.Halyard: return mast.reefWinch;
+                case List.Middle: return mast.midAngleWinch;
+                case List.Port: return mast.leftAngleWinch;
+                default: return mast.rightAngleWinch;
+            }
+        }
+
+        public static WinchSpec Facing(MastRef mast, List from, Vector3 position, Vector3 outward) =>
+            new WinchSpec { Mast = mast, From = from, Position = position, Angles = LayoutEdits.Facing(outward) };
+
+        /// <summary>The same winch model somewhere else.</summary>
+        public WinchSpec At(Vector3 position, Vector3 angles) =>
+            new WinchSpec { Mast = Mast, From = From, Index = Index, Position = position, Angles = angles };
+
+        /// <summary>The same winch on the other side of the centreline.</summary>
+        public WinchSpec Mirror() => At(new Vector3(-Position.x, Position.y, Position.z), new Vector3(Angles.x, -Angles.y, -Angles.z));
+
+        /// <summary>This winch on a mast. Steps are 45 degrees, from 0 at the bow, clockwise from above.</summary>
+        /// <param name="along">Metres up the mast from its foot.</param>
+        /// <param name="radius">Of the mast there.</param>
+        public WinchSpec OnMast(MastSpec mast, float radius, int step, float along)
+        {
+            float angle = step * 45f * Mathf.Deg2Rad;
+            var outward = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+            return At(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * along + outward * (radius + 0.08f)),
+                LayoutEdits.Facing(StayMath.Turned(mast.Lean, outward)));
+        }
+    }
+}

@@ -1,0 +1,127 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>A ship can only be finished once her rig is legal.</summary>
+    [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.ConfirmOrder))]
+    internal static class HoldIllegalShips
+    {
+        private static bool Prefix(Shipyard __instance)
+        {
+            BoatRefs ship = __instance.GetCurrentBoat().GetComponent<BoatRefs>();
+            var rig = ship.GetComponent<Rig>();
+            if (!rig)
+                return true;
+            List<Problem> errors = EditSession.Check(ShipLayout.FromJson(rig.Snapshot()), new GameCatalog(), new Hull(ship)).Where(p => p.Error).ToList();
+            if (errors.Count == 0)
+                return true;
+            NotificationUi.instance.ShowNotification("Her rig isn't finished:\n" + errors[0].Text + (errors.Count > 1 ? $"\nand {errors.Count - 1} more" : ""));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A sail that hangs as it came may go on touching what it touched, but not masts that are new or have been moved.
+    /// </summary>
+    [HarmonyPatch(typeof(ShipyardSailColChecker), "OnTriggerEnter")]
+    internal static class ExcuseStockSails
+    {
+        private static bool Prefix(ShipyardSailColChecker __instance, Collider other, Sail ___sail)
+        {
+            // Swing limits, at other angles, are taken as they are.
+            if (other.isTrigger || !__instance.checking || __instance.currentAngle != 0 || !___sail)
+                return true;
+            var mast = ___sail.GetComponentInParent<BuiltMast>();
+            if (!mast || !(mast.Spec is MastSpec spec) || !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || !lines.Spec.AsCame)
+                return true;
+            return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m =>
+                m.GetComponent<BuiltMast>().Spec is MastSpec near && !near.KeepFittings && other.transform.IsChildOf(m.walkColMast));
+        }
+    }
+
+    /// <summary>The yard goes by the band the stock mast had. On ours sails may hang to its foot, and LayoutRules see to that.</summary>
+    [HarmonyPatch(typeof(ShipyardSailInstaller), "MastNotTallEnough")]
+    internal static class LetSailsHangLow
+    {
+        private static void Postfix(Mast mast, ref bool __result) => __result = __result && !mast.GetComponent<BuiltMast>();
+    }
+
+    /// <summary>The yard only says that a sail is obstructed. We keep by what.</summary>
+    [HarmonyPatch(typeof(ShipyardSailColChecker), "ShowObstructionOutline")]
+    internal static class NameObstructions
+    {
+        private static readonly ConditionalWeakTable<ShipyardSailColChecker, HashSet<GameObject>> Hits =
+            new ConditionalWeakTable<ShipyardSailColChecker, HashSet<GameObject>>();
+
+        private static void Postfix(ShipyardSailColChecker __instance, GameObject obstructingObject) => Add(__instance, obstructingObject);
+
+        internal static void Add(ShipyardSailColChecker checker, GameObject hit)
+        {
+            HashSet<GameObject> hits = Hits.GetOrCreateValue(checker);
+            if (checker.collisionsWithOther + checker.collisionsWithSails <= 1) // a new check
+                hits.Clear();
+            hits.Add(hit);
+        }
+
+        /// <summary>Sails, and objects of the copy of the ship that people walk on.</summary>
+        public static IEnumerable<GameObject> HitBy(ShipyardSailColChecker checker) =>
+            Hits.TryGetValue(checker, out HashSet<GameObject> hits) ? hits : Enumerable.Empty<GameObject>();
+
+        /// <summary>Names of the masts it hits. Null among them stands for the hull and what is built on it.</summary>
+        public static List<string> Of(ShipyardSailColChecker checker, IEnumerable<Mast> masts)
+        {
+            List<string> names = HitBy(checker).Where(h => h && !h.GetComponent<Sail>())
+                .Select(h => masts.FirstOrDefault(m => h.transform.IsChildOf(m.walkColMast))).Select(m => m ? m.name : null).Distinct().ToList();
+            return names.Count > 0 ? names : new List<string> { null };
+        }
+    }
+
+    /// <summary>Of two sails that touch, the yard doesn't say which.</summary>
+    [HarmonyPatch(typeof(ShipyardSailColChecker), "OnTriggerEnter")]
+    internal static class KeepTouchingSails
+    {
+        private static readonly AccessTools.FieldRef<ShipyardSailColChecker, Sail> SailOf = AccessTools.FieldRefAccess<ShipyardSailColChecker, Sail>("sail");
+
+        private static void Prefix(ShipyardSailColChecker __instance, out int __state) => __state = __instance.collisionsWithSails;
+
+        private static void Postfix(ShipyardSailColChecker __instance, Collider other, int __state)
+        {
+            if (__instance.collisionsWithSails <= __state)
+                return;
+            var touched = other.GetComponentsInParent<ShipyardSailColChecker>(true).FirstOrDefault();
+            if (touched && SailOf(touched))
+                NameObstructions.Add(__instance, SailOf(touched).gameObject);
+        }
+    }
+
+    // The mouse belongs to our window while it is on it.
+
+    [HarmonyPatch(typeof(MouseButtonPointer), "DoRaycast")]
+    internal static class KeepYardButtonsQuiet
+    {
+        private static bool Prefix(ref GoPointerButton ___pointedAtButton)
+        {
+            if (!EditorWindow.HasMouse)
+                return true;
+            ___pointedAtButton = null;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(ShipyardCameraRotator), "Update")]
+    internal static class KeepCameraStill
+    {
+        /// <summary>Letting go of the button must still get through, or the camera would never stop turning.</summary>
+        private static bool Prefix() => !(EditorWindow.HasMouse && Input.GetMouseButtonDown(0));
+    }
+
+    [HarmonyPatch(typeof(BoatCamera), "UpdateZoom")]
+    internal static class KeepCameraDistance
+    {
+        private static bool Prefix() => !EditorWindow.HasMouse;
+    }
+}

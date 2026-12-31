@@ -1,0 +1,236 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>The changes a Captain makes to a layout, with everything that has to come along.</summary>
+    public static class LayoutEdits
+    {
+        public const float SmallestMast = 0.5f, LargestMast = 1.5f, MostLean = 30f;
+        public const float SmallestSail = 0.2f, LargestSail = 3f; // the game's own
+
+        /// <summary>How far outside a mast's surface a winch still counts as fixed to it.</summary>
+        private const float WinchReach = 0.35f;
+
+        private const float Gap = 0.05f; // between sails; the game counts touching as overlapping
+
+        // ---- Masts ----
+
+        public static MastSpec AddMast(ShipLayout layout, MastRef template, Vector3 foot)
+        {
+            string name = "built " + template.Name;
+            for (int i = 2; layout.Spars().Any(s => s.Name == name); i++)
+                name = "built " + template.Name + " " + i;
+            var mast = new MastSpec { Name = name, Template = template, Foot = foot };
+            layout.Masts.Add(mast);
+            return mast;
+        }
+
+        /// <summary>
+        /// Moves, leans, turns or scales a mast. The winches on it go along, whichever sails they work, and so do the points
+        /// where halyards pass it. Its sails keep their size and their place along it.
+        /// </summary>
+        public static void Place(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale)
+        {
+            MastInfo stock = catalog.Mast(mast.Template);
+            var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale };
+            List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
+                : Winches(layout).Where(w => IsOn(before, stock, w.Position)).ToList();
+
+            mast.Foot = foot;
+            mast.Lean = lean;
+            mast.Turn = turn;
+            mast.Scale = scale;
+            // Shrouds and deck blocks only fit the place they were made for.
+            mast.KeepFittings = false;
+
+            float grown = scale / before.Scale;
+            foreach (WinchSpec winch in fixedToIt)
+            {
+                // Out from the mast by the same gap, however thick it is now. Its model turns, but winches stay put on it.
+                Vector3 at = StayMath.OnMast(before, winch.Position) * before.Scale;
+                var side = new Vector3(at.x, 0f, at.z);
+                Vector3 outward = side.normalized * (side.magnitude + stock.Radius * (scale - before.Scale));
+                winch.Position = foot + StayMath.Turned(lean, new Vector3(outward.x, at.y, outward.z));
+                Vector3 faces = StayMath.TurnedBack(before.Lean, StayMath.Turned(winch.Angles, Vector3.forward));
+                winch.Angles = Facing(StayMath.Turned(lean, faces));
+            }
+            foreach (SailSpec sail in mast.Sails)
+            {
+                Carry(sail.HalyardPoint, grown, turn - before.Turn);
+                Carry(sail.HalyardPoint2, grown, turn - before.Turn);
+                sail.Height *= grown;
+            }
+        }
+
+        /// <summary>A foot moved along the ship, kept as far above or below the deck as it was.</summary>
+        public static Vector3 FollowDeck(IHull hull, Vector3 foot, float x, float z)
+        {
+            float? from = Nearest(hull.Surfaces(foot.x, foot.z), foot.y), to = Nearest(hull.Surfaces(x, z), foot.y);
+            return new Vector3(x, from == null || to == null ? foot.y : foot.y + to.Value - from.Value, z);
+        }
+
+        private static float? Nearest(List<float> surfaces, float y) =>
+            surfaces.Count == 0 ? (float?)null : surfaces.OrderBy(s => Mathf.Abs(s - y)).First();
+
+        /// <summary>Where a new mast goes: on the centreline, on deck, as far from the others as can be.</summary>
+        public static Vector3 FreeSpot(ShipLayout layout, IHull hull, float stern, float bow)
+        {
+            float best = (stern + bow) / 2f, room = -1f;
+            for (float z = Mathf.Lerp(stern, bow, 0.15f); z <= Mathf.Lerp(stern, bow, 0.85f); z += 0.25f)
+            {
+                float away = layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).DefaultIfEmpty(100f - Mathf.Abs(z - (stern + bow) / 2f)).Min();
+                if (away > room && hull.Surfaces(0f, z).Count > 0)
+                {
+                    best = z;
+                    room = away;
+                }
+            }
+            List<float> under = hull.Surfaces(0f, best);
+            var foot = new Vector3(0f, under.Count > 0 ? under.Min() : 0f, best);
+            foot.y = WinchPlacer.Deck(hull, foot);
+            return foot;
+        }
+
+        private static void Carry(PointSpec point, float grown, float turned)
+        {
+            if (point != null)
+                point.At = StayMath.Turned(new Vector3(0f, 0f, turned), point.At) * grown;
+        }
+
+        /// <summary>
+        /// Stands a mast on top of another, at the same lean: a topmast.
+        /// </summary>
+        public static void Stack(ShipLayout layout, MastSpec mast, MastSpec below, IRigCatalog catalog, float overlap = 1f)
+        {
+            float length = catalog.Mast(below.Template).Length * below.Scale;
+            // Beside the lower mast's head, where they overlap: in front of it, as topmasts stand.
+            float ahead = catalog.Mast(below.Template).Radius * below.Scale + catalog.Mast(mast.Template).Radius * mast.Scale;
+            Vector3 foot = below.Foot + StayMath.Turned(below.Lean, new Vector3(0f, length - overlap, ahead));
+            Place(layout, mast, catalog, foot, below.Lean, mast.Turn, mast.Scale);
+        }
+
+        /// <summary>Takes a mast or stay off, with its sails and their winches. The stays made fast to a mast go with it.</summary>
+        public static void Remove(ShipLayout layout, SparSpec spar)
+        {
+            if (spar is MastSpec mast)
+            {
+                layout.Masts.Remove(mast);
+                layout.Stays.RemoveAll(s => s.From.On == mast.Name || s.To.On == mast.Name);
+            }
+            else
+                layout.Stays.Remove((StaySpec)spar);
+        }
+
+        public static IEnumerable<WinchSpec> Winches(ShipLayout layout) => layout.Spars().SelectMany(s => s.Sails)
+            .SelectMany(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }).Where(w => w != null);
+
+        public static bool IsOn(MastSpec mast, MastInfo stock, Vector3 point) =>
+            StayMath.DistanceToMast(mast, stock.Length, point) < stock.Radius * mast.Scale + WinchReach;
+
+        /// <summary>The mast this one stands on, high above the deck, or null.</summary>
+        public static MastSpec Below(ShipLayout layout, MastSpec mast, IRigCatalog catalog) =>
+            layout.Masts.Where(m => m.Foot.y < mast.Foot.y - TopmastRise).OrderByDescending(m => m.Foot.y)
+                .FirstOrDefault(m => catalog.Mast(m.Template) is MastInfo stock && IsOn(m, stock, mast.Foot));
+
+        private const float TopmastRise = 2f;
+
+        /// <summary>The nearest mast below this one that carries a square sail, or null.</summary>
+        public static MastSpec SquaresBelow(ShipLayout layout, MastSpec mast, IRigCatalog catalog)
+        {
+            do
+                mast = Below(layout, mast, catalog);
+            while (mast != null && WinchNeeds.LowestSquare(mast, catalog) == null);
+            return mast;
+        }
+
+        // ---- Sails ----
+
+        /// <summary>The height sails may use on a mast or stay, in metres, and how far below it they may hang.</summary>
+        public static float Band(ShipLayout layout, SparSpec spar, IRigCatalog catalog, out float reach)
+        {
+            reach = 0f;
+            if (spar is StaySpec stay)
+                return StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower)
+                    ? Mathf.Max(0f, (upper - lower).magnitude - StayMath.Fittings) : 0f;
+            MastInfo stock = catalog.Mast(spar.Template);
+            float scale = ((MastSpec)spar).Scale;
+            reach = stock == null ? 0f : stock.Reach * scale;
+            return stock == null ? 0f : stock.Band * scale;
+        }
+
+        /// <summary>
+        /// Hangs a sail where there is room, as high as it goes. One too tall for the mast is made smaller. If the mast is
+        /// full it hangs at the top, over the others, for the Captain to sort out.
+        /// </summary>
+        public static SailSpec AddSail(ShipLayout layout, SparSpec spar, int prefab, int color, IRigCatalog catalog)
+        {
+            SailInfo info = catalog.Sail(prefab);
+            float band = Band(layout, spar, catalog, out float reach);
+            var sail = new SailSpec { Prefab = prefab, Color = color };
+            // It comes in the size the stock mast would take. The Captain may well make it larger.
+            float room = band + (info.Low && spar is MastSpec mast ? (catalog.Mast(mast.Template)?.Below ?? 0f) * mast.Scale : 0f);
+            if (info.Height * info.Scale > room)
+                sail.ScaleY = sail.ScaleZ = Mathf.Max(SmallestSail, Mathf.Floor(room / info.Height * 20f) / 20f);
+            else
+                sail.ScaleY = sail.ScaleZ = info.Scale;
+            sail.Height = band;
+
+            float height = info.Height * sail.ScaleY, lowest = height - reach;
+            foreach (float top in new[] { band }.Concat(spar.Sails.Select(o => Bottom(o, catalog) - Gap)).OrderByDescending(t => t))
+            {
+                sail.Height = top;
+                if (top <= band && top >= lowest && !spar.Sails.Any(o => LayoutRules.Overlap(sail, o, catalog)))
+                {
+                    spar.Sails.Add(sail);
+                    return sail;
+                }
+            }
+            sail.Height = band;
+            spar.Sails.Add(sail);
+            return sail;
+        }
+
+        private static float Bottom(SailSpec sail, IRigCatalog catalog) =>
+            sail.Height - (catalog.Sail(sail.Prefab)?.Height ?? 0f) * sail.ScaleY;
+
+        /// <summary>The heights the top of this sail may have.</summary>
+        public static void HeightRange(ShipLayout layout, SparSpec spar, SailSpec sail, IRigCatalog catalog, out float least, out float most)
+        {
+            SailInfo info = catalog.Sail(sail.Prefab);
+            most = Band(layout, spar, catalog, out float reach);
+            least = info == null ? 0f : Mathf.Min(most, info.Height * sail.ScaleY - reach);
+        }
+
+        /// <summary>Hoists a sail higher or lower.</summary>
+        public static void Hang(SailSpec sail, float height)
+        {
+            sail.Height = height;
+            sail.AsCame = false;
+        }
+
+        /// <summary>Changes a sail's size. Only squares have a width of their own, which the game keeps near their length.</summary>
+        public static void Resize(ShipLayout layout, SparSpec spar, SailSpec sail, float size, float width, IRigCatalog catalog)
+        {
+            sail.ScaleY = Mathf.Clamp(size, SmallestSail, LargestSail);
+            sail.ScaleZ = catalog.Sail(sail.Prefab)?.Square == true ? Mathf.Clamp(width, sail.ScaleY - 0.2f, sail.ScaleY + 0.6f) : sail.ScaleY;
+            HeightRange(layout, spar, sail, catalog, out float low, out float high);
+            Hang(sail, Mathf.Clamp(sail.Height, low, high));
+        }
+
+        // ---- Directions ----
+
+        /// <summary>
+        /// Angles of something whose z axis points this way, with its y axis up, or forward if it points straight up.
+        /// </summary>
+        public static Vector3 Facing(Vector3 outward)
+        {
+            outward = outward.normalized;
+            float level = new Vector2(outward.x, outward.z).magnitude;
+            if (level < 0.01f)
+                return new Vector3(outward.y > 0f ? -90f : 90f, outward.y > 0f ? 180f : 0f, 0f);
+            return new Vector3(-Mathf.Asin(Mathf.Clamp(outward.y, -1f, 1f)) * Mathf.Rad2Deg, Mathf.Atan2(outward.x, outward.z) * Mathf.Rad2Deg, 0f);
+        }
+    }
+}

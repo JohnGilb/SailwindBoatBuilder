@@ -1,0 +1,420 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>
+    /// A Captain at work on a ship in a shipyard. The yard's own order holds it together: its Confirm keeps the rig, and
+    /// its Cancel, or leaving, gives back the ship as she came in, rig and all.
+    /// </summary>
+    public class EditSession
+    {
+        public readonly Shipyard Yard;
+        public readonly BoatRefs Ship;
+        public readonly Hull Hull;
+        public readonly GameCatalog Catalog = new GameCatalog();
+        public readonly float Stern, Bow, Beam;
+
+        /// <summary>What the window shows and changes. After a change, call Touch.</summary>
+        public ShipLayout Work { get; private set; }
+        /// <summary>Goes up when Work is a new object.</summary>
+        public int Generation { get; private set; }
+        public bool FitWinches = true;
+        public List<Problem> Problems { get; private set; } = new List<Problem>();
+        public string Failure { get; private set; }
+
+        private Rig rig;
+        private string shown;
+        private bool touched;
+        private float nextLook;
+        private readonly Stack<string> undo = new Stack<string>(), redo = new Stack<string>();
+
+        public bool CanUndo => undo.Count > 0;
+        public bool CanRedo => redo.Count > 0;
+        public bool Started => rig;
+
+        public EditSession(Shipyard yard)
+        {
+            Yard = yard;
+            Ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
+            Hull = new Hull(Ship);
+            Stern = Edge(Vector3.back);
+            Bow = Edge(Vector3.forward);
+            Beam = Mathf.Max(1f, Edge(Vector3.right));
+        }
+
+        private float Edge(Vector3 way)
+        {
+            float edge = 0f;
+            for (float at = 0f; at < 40f; at += 0.5f)
+                if (Hull.Surfaces(way.x * at, way.z * at).Count > 0)
+                    edge = at;
+            return way.x + way.z < 0f ? -edge : edge;
+        }
+
+        // ---- Starting and stopping ----
+
+        /// <summary>Why the ship can't be rebuilt right now, or null.</summary>
+        public string Obstacle()
+        {
+            if (Ship.GetComponent<Rigidbody>().velocity.magnitude > 0.5f)
+                return "she is still being hauled in";
+            string stock = StockRig.Obstacle(Ship);
+            if (stock != null)
+                return stock;
+            BoatCustomParts parts = Ship.GetComponent<BoatCustomParts>();
+            int[] ordered = Yard.partsInstaller.GetCurrentOrder().orderedOptions;
+            bool pending = Enumerable.Range(0, parts.availableParts.Count).Any(i => parts.availableParts[i].activeOption != ordered[i])
+                           || Ship.masts.Any(m => m && m.sails != null && m.sails.Any(s => !s.GetComponent<Sail>().IsInstalled()));
+            return pending ? "confirm or cancel the yard's order first" : null;
+        }
+
+        public void Start() => Try("start", () =>
+        {
+            Rig.Convert(Ship);
+            Look();
+            Yard.UpdateOrder();
+        });
+
+        public void GiveBackStock() => Try("give back the stock rig", () =>
+        {
+            rig.Remove();
+            Look();
+            Yard.UpdateOrder();
+        });
+
+        // ---- Changing ----
+
+        /// <summary>Work was changed. The ship follows once the mouse button is up.</summary>
+        public void Touch() => touched = true;
+
+        public void Update()
+        {
+            if (Ship.GetComponent<Rig>() != rig) // the yard cancelled the order
+            {
+                touched = false;
+                Look();
+            }
+            if (!rig)
+                return;
+            if (touched && !Input.GetMouseButton(0))
+                Commit();
+            else if (touched)
+                Preview();
+            else if (Time.unscaledTime > nextLook && !Input.GetMouseButton(0))
+                Sync(); // the yard's own menus can dye a sail or take it off, and swing limits come in late
+        }
+
+        public void Commit() => Try("change the rig", () =>
+        {
+            touched = false;
+            Work.FromStock = false;
+            foreach (SparSpec spar in Work.Spars())
+                WinchNeeds.Settle(spar, Catalog, Work);
+            if (FitWinches)
+                WinchPlacer.PlaceRest(Work, Catalog, Hull);
+            string before = shown;
+            Show(Work);
+            undo.Push(before);
+            redo.Clear();
+        });
+
+        public void Undo() => Step(undo, redo);
+        public void Redo() => Step(redo, undo);
+
+        private void Step(Stack<string> from, Stack<string> to)
+        {
+            if (from.Count == 0 || touched)
+                return;
+            Try("undo", () =>
+            {
+                string now = shown;
+                Show(ShipLayout.FromJson(from.Peek()));
+                from.Pop();
+                to.Push(now);
+            });
+        }
+
+        public void PlaceRest()
+        {
+            WinchPlacer.PlaceRest(Work, Catalog, Hull);
+            Touch();
+        }
+
+        public void RefitWinches()
+        {
+            foreach (SailSpec sail in Work.Spars().SelectMany(s => s.Sails))
+                sail.Halyard = sail.Middle = sail.Port = sail.Starboard = null;
+            PlaceRest();
+        }
+
+        private void Show(ShipLayout layout)
+        {
+            if (!layout.FromStock)
+                foreach (SailSpec sail in layout.Spars().SelectMany(s => s.Sails))
+                    sail.Measured = false; // any change may free a sail or stop it
+            try
+            {
+                rig = Rig.Rebuild(Ship, layout);
+            }
+            catch
+            {
+                rig = Rig.Rebuild(Ship, ShipLayout.FromJson(shown)); // rather than leave her half built
+                throw;
+            }
+            finally
+            {
+                rig = Ship.GetComponent<Rig>();
+            }
+            Unfurl();
+            Sync();
+            Yard.UpdateOrder();
+        }
+
+#if DEBUG
+        /// <summary>Goes on from another build's session.</summary>
+        internal void Resume(Stack<string> undone, Stack<string> redone, bool fit)
+        {
+            Look();
+            FitWinches = fit;
+            foreach (string step in undone.Reverse()) undo.Push(step);
+            foreach (string step in redone.Reverse()) redo.Push(step);
+        }
+
+#endif
+
+        private void Try(string what, Action action)
+        {
+            Failure = null;
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                Failure = $"Couldn't {what}: {e.Message}";
+                touched = false;
+                Look();
+            }
+        }
+
+        /// <summary>Starts from the rig that is on the ship, whoever put it there.</summary>
+        private void Look()
+        {
+            rig = Ship.GetComponent<Rig>();
+            shown = null;
+            Work = null;
+            undo.Clear();
+            redo.Clear();
+            Problems = new List<Problem>();
+            Generation++;
+            if (!rig)
+                return;
+            Unfurl();
+            Sync();
+        }
+
+        private static readonly AccessTools.FieldRef<RopeControllerSailReef, float> LastLength =
+            AccessTools.FieldRefAccess<RopeControllerSailReef, float>("lastLength");
+
+        /// <summary>
+        /// Sets all sails, to show their full size. Their halyards stay as they are: the yard loads the ship afresh when
+        /// she leaves, and then the sails are furled again.
+        /// </summary>
+        private void Unfurl()
+        {
+            foreach (Sail sail in rig.Masts.SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()))
+            {
+                if (sail.GetComponent<SailConnections>().reefController is RopeControllerSailReef halyard)
+                    LastLength(halyard) = halyard.currentLength; // or a new one would furl the sail at its first update
+                if (sail.currentUnroll >= 1f)
+                    continue;
+                sail.currentUnroll = 1f;
+                sail.GetComponent<ReefEffectAnimUniversal>()?.RefreshCloth();
+            }
+        }
+
+        private void Sync()
+        {
+            nextLook = Time.unscaledTime + 0.5f;
+            string now = rig.Snapshot();
+            if (now == shown)
+                return;
+            shown = now;
+            Work = ShipLayout.FromJson(now);
+            Problems = Check(Work, Catalog, Hull);
+            Generation++;
+        }
+
+        public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull) =>
+            // The game's own rules passed a stock rig, whatever ours make of it.
+            layout.FromStock ? new List<Problem>() : LayoutRules.Check(layout, catalog, hull);
+
+        /// <summary>
+        /// What the yard itself has against a sail, apart from what our own rules say. It finds out by swinging each sail,
+        /// which takes a while.
+        /// </summary>
+        public IEnumerable<string> SailErrors(Func<SparSpec, string> nameOf)
+        {
+            if (!rig)
+                yield break;
+            foreach (Mast mast in rig.Masts)
+                foreach (GameObject hung in mast.sails)
+                {
+                    Sail sail = hung.GetComponent<Sail>();
+                    ShipyardSailColChecker checker = sail.GetComponent<SailConnections>().colChecker;
+                    if (checker.checking)
+                        yield return sail.sailName + ": seeing if it can swing...";
+                    else if (checker.IsObstructed())
+                        yield return sail.sailName + " hits " + string.Join(" and ", NameObstructions.Of(checker, rig.Masts).Select(name =>
+                        {
+                            SparSpec spar = Work.Spars().FirstOrDefault(s => s.Name == name);
+                            return spar == null ? "the ship" : name == mast.name ? "its own mast's shrouds" : nameOf(spar);
+                        }).Distinct().ToArray());
+                    else if (checker.IsCollidingWithSail())
+                        yield return sail.sailName + " hits another sail";
+                }
+        }
+
+        // ---- What is wrong, on the ship ----
+
+        /// <summary>What to outline in red: renderers, and things on the copy of the ship that people walk on.</summary>
+        public HashSet<UnityEngine.Object> Conflicts()
+        {
+            var parts = new HashSet<UnityEngine.Object>();
+            if (!rig)
+                return parts;
+            foreach (Problem problem in Problems.Where(p => p.Error))
+            {
+                foreach (object part in problem.Parts)
+                    parts.UnionWith(part is SailSpec sail ? Looks(Hung(sail).Key) : part is WinchSpec winch ? Looks(WinchOf(winch)) : new Renderer[0]);
+                if (problem.Parts.Length == 0 && problem.Spar != null)
+                    parts.UnionWith(Looks(MastOf(problem.Spar)));
+            }
+            foreach (Sail sail in rig.Masts.SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()))
+            {
+                ShipyardSailColChecker checker = sail.GetComponent<SailConnections>().colChecker;
+                if (checker.checking || !checker.IsObstructed() && !checker.IsCollidingWithSail())
+                    continue;
+                parts.UnionWith(Looks(sail.gameObject));
+                foreach (GameObject hit in NameObstructions.HitBy(checker).Where(h => h))
+                {
+                    var other = hit.GetComponent<Sail>();
+                    Mast mast = rig.Masts.FirstOrDefault(m => hit.transform.IsChildOf(m.walkColMast));
+                    if (other || mast)
+                        parts.UnionWith(Looks(other ? hit : mast.transform.Find("model").gameObject));
+                    else
+                        parts.Add(hit);
+                }
+            }
+            return parts;
+        }
+
+        /// <summary>What there is to see of a part, apart from ropes.</summary>
+        private static IEnumerable<Renderer> Looks(GameObject part) => !part ? new Renderer[0] :
+            part.GetComponentsInChildren<Renderer>().Where(r => r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer)
+                && r.gameObject.layer != 2 && r.sharedMaterial && !r.GetComponent<RopeController>() && !r.GetComponent<RopeEffect>());
+
+        private GameObject MastOf(SparSpec spec)
+        {
+            Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
+            return mast ? mast.transform.Find("model").gameObject : null;
+        }
+
+        private KeyValuePair<GameObject, BuiltMast.Lines> Hung(SailSpec sail)
+        {
+            SparSpec spec = Work.Spars().FirstOrDefault(s => s.Sails.Contains(sail));
+            Mast mast = spec == null ? null : rig.Masts.FirstOrDefault(m => m.name == spec.Name);
+            return mast ? Hung(mast.GetComponent<BuiltMast>(), spec.Sails.IndexOf(sail)) : default;
+        }
+
+        /// <summary>The rig keeps its sails in the same order as the layout it was last asked for.</summary>
+        private static KeyValuePair<GameObject, BuiltMast.Lines> Hung(BuiltMast mast, int index) =>
+            index < mast.Spec.Sails.Count ? mast.BySail.FirstOrDefault(s => s.Value.Spec == mast.Spec.Sails[index]) : default;
+
+        private GameObject WinchOf(WinchSpec winch)
+        {
+            SailSpec sail = Work.Spars().SelectMany(s => s.Sails).FirstOrDefault(s =>
+                s.Halyard == winch || s.Middle == winch || s.Port == winch || s.Starboard == winch);
+            BuiltMast.Lines lines = sail == null ? null : Hung(sail).Value;
+            GPButtonRopeWinch made = lines == null ? null
+                : sail.Halyard == winch ? lines.Halyard : sail.Middle == winch ? lines.Middle : sail.Port == winch ? lines.Port : lines.Starboard;
+            return made ? made.gameObject : null;
+        }
+
+        // ---- While dragging ----
+
+        /// <summary>Moves what is there without rebuilding it.</summary>
+        private void Preview()
+        {
+            foreach (MastSpec spec in Work.Masts)
+            {
+                Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
+                MastInfo stock = Catalog.Mast(spec.Template);
+                if (!mast || stock == null)
+                    continue;
+                Quaternion lean = Quaternion.Euler(spec.Lean);
+                mast.transform.SetPositionAndRotation(
+                    Ship.transform.TransformPoint(spec.Foot + lean * Vector3.up * stock.Length * spec.Scale), Ship.transform.rotation * lean * Rig.Upright);
+                Transform model = mast.transform.Find("model");
+                model.localScale = Vector3.one * spec.Scale;
+                model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
+            }
+            foreach (SparSpec spec in Work.Spars())
+            {
+                Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
+                if (!mast)
+                    continue;
+                var built = mast.GetComponent<BuiltMast>();
+                float band = LayoutEdits.Band(Work, spec, Catalog, out _);
+                for (int i = 0; i < Mathf.Min(spec.Sails.Count, built.Spec.Sails.Count); i++)
+                {
+                    SailSpec sail = spec.Sails[i];
+                    KeyValuePair<GameObject, BuiltMast.Lines> hung = Hung(built, i);
+                    if (!hung.Key)
+                        continue;
+                    hung.Key.transform.localPosition = new Vector3(0f, 0f, sail.Height - band);
+                    hung.Key.GetComponent<Sail>().cloth.transform.parent.localScale = Catalog.Sail(sail.Prefab).Square
+                        ? new Vector3(sail.ScaleZ, sail.ScaleY, sail.ScaleZ) : Vector3.one * sail.ScaleY;
+                    Follow(hung.Value.Halyard, sail.Halyard);
+                    Follow(hung.Value.Middle, sail.Middle);
+                    Follow(hung.Value.Port, sail.Port);
+                    Follow(hung.Value.Starboard, sail.Starboard);
+                }
+            }
+        }
+
+        private void Follow(GPButtonRopeWinch winch, WinchSpec spec)
+        {
+            if (winch && spec != null)
+                winch.transform.parent.SetPositionAndRotation(Ship.transform.TransformPoint(spec.Position),
+                    Ship.transform.rotation * Quaternion.Euler(spec.Angles));
+        }
+
+        /// <summary>Slides a mast along the deck to where the mouse points.</summary>
+        public void Drag(MastSpec mast, Ray mouse, bool snap)
+        {
+            var level = new Plane(Ship.transform.up, Ship.transform.TransformPoint(mast.Foot));
+            if (!level.Raycast(mouse, out float distance))
+                return;
+            Vector3 at = Ship.transform.InverseTransformPoint(mouse.GetPoint(distance));
+            float x = Mathf.Clamp(at.x, -Beam, Beam), z = Mathf.Clamp(at.z, Stern, Bow);
+            if (snap && Mathf.Abs(x) < 0.3f)
+                x = 0f;
+            Move(mast, x, z);
+        }
+
+        public void Move(MastSpec mast, float x, float z) =>
+            Place(mast, LayoutEdits.FollowDeck(Hull, mast.Foot, x, z), mast.Lean, mast.Turn, mast.Scale);
+
+        public void Place(MastSpec mast, Vector3 foot, Vector3 lean, float turn, float scale)
+        {
+            LayoutEdits.Place(Work, mast, Catalog, foot, lean, turn, scale);
+            Touch();
+        }
+    }
+}

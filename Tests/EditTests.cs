@@ -1,0 +1,263 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using ShipBuilder;
+using UnityEngine;
+using Line = ShipBuilder.WinchSpec.List;
+
+namespace ShipBuilder.Tests
+{
+    /// <summary>A flat deck at 1 m, 4 m wide and 20 m long, with a roof at 3.5 m aft of z = -5.</summary>
+    internal class Hull : IHull
+    {
+        public List<float> Surfaces(float x, float z) => Mathf.Abs(x) > 2f || Mathf.Abs(z) > 10f ? new List<float>()
+            : z < -5f ? new List<float> { 3.5f, 1f, 0.9f } : new List<float> { 1f };
+
+        public List<WinchSpec> Winches(Line line)
+        {
+            WinchSpec At(float x, float y, float z) => new WinchSpec { From = line, Position = new Vector3(x, y, z), Angles = new Vector3(-90f, 180f, 0f) };
+            switch (line)
+            {
+                case Line.Halyard: return new List<WinchSpec> { At(0f, 2f, 0f) };
+                case Line.Middle: return new List<WinchSpec> { At(1f, 1f, -4f), At(1f, 1f, 2f) };
+                default:
+                    float side = line == Line.Starboard ? 1.8f : -1.8f;
+                    return new List<WinchSpec> { At(side, 2f, -3f), At(side, 2f, 3f) };
+            }
+        }
+    }
+
+    public class LayoutEditsTests
+    {
+        private static readonly Catalog Game = new Catalog();
+
+        [Test]
+        public void WinchOnAMastGoesWithIt()
+        {
+            SailSpec gaff = Make.Gaff();
+            MastSpec mast = Make.Mast("m", 0f, gaff);
+            gaff.Halyard.Position = new Vector3(0f, 2.1f, -0.23f); // aft of it, 1.1 m up
+            gaff.Halyard.Angles = LayoutEdits.Facing(Vector3.back);
+            gaff.Middle.Position = new Vector3(1f, 1f, -4f);
+            LayoutEdits.Place(Make.Layout(mast), mast, Game, new Vector3(0f, 1f, 5f), new Vector3(90f, 0f, 0f), 0f, 1f);
+            // Flat on its face: 1.1 m along it, and what was aft of it is now on top.
+            AssertNear(new Vector3(0f, 1.23f, 6.1f), gaff.Halyard.Position);
+            AssertNear(Vector3.up, StayMath.Turned(gaff.Halyard.Angles, Vector3.forward));
+            AssertNear(new Vector3(1f, 1f, -4f), gaff.Middle.Position); // on deck: stays
+        }
+
+        [Test]
+        public void ScalingKeepsWinchesOnTheSurfaceAndSailsInPlace()
+        {
+            SailSpec gaff = Make.Gaff(8f);
+            MastSpec mast = Make.Mast("m", 0f, gaff);
+            mast.KeepFittings = true;
+            gaff.Halyard.Position = new Vector3(0.23f, 2.1f, 0f);
+            LayoutEdits.Place(Make.Layout(mast), mast, Game, mast.Foot, Vector3.zero, 0f, 0.5f);
+            AssertNear(new Vector3(0.155f, 2.1f, 0f), gaff.Halyard.Position); // the mast is 7.5 cm thinner
+            Assert.AreEqual(4f, gaff.Height, 0.001f);
+            Assert.IsFalse(mast.KeepFittings);
+        }
+
+        [Test]
+        public void JibWinchOnTheMastGoesWithItToo()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            SailSpec jib = Make.Jib();
+            jib.Halyard.Position = new Vector3(0f, 2.1f, 0.23f);
+            LayoutEdits.Place(Make.Layout(mast, Make.Stay(mast, jib)), mast, Game, new Vector3(0f, 1f, -3f), Vector3.zero, 0f, 1f);
+            AssertNear(new Vector3(0f, 2.1f, -2.77f), jib.Halyard.Position);
+        }
+
+        [Test]
+        public void StaysComeOffWithTheirMast()
+        {
+            MastSpec mast = Make.Mast("m", 0f), other = Make.Mast("other", 4f);
+            ShipLayout layout = Make.Layout(mast, other, Make.Stay(mast));
+            LayoutEdits.Remove(layout, other);
+            Assert.AreEqual(1, layout.Stays.Count);
+            LayoutEdits.Remove(layout, mast);
+            Assert.IsEmpty(layout.Spars());
+        }
+
+        [Test]
+        public void NamesStayUnique()
+        {
+            var layout = new ShipLayout();
+            string[] names = Enumerable.Range(0, 3).Select(_ => LayoutEdits.AddMast(layout, new MastRef { Name = "mast" }, Vector3.zero).Name).ToArray();
+            CollectionAssert.AllItemsAreUnique(names);
+        }
+
+        [Test]
+        public void SailsFillAMastFromTheTop()
+        {
+            MastSpec mast = Make.Mast("m", 0f); // 10 m of room, and 1 m below for squares
+            ShipLayout layout = Make.Layout(mast);
+            SailSpec Add(int prefab) => LayoutEdits.AddSail(layout, mast, prefab, 0, Game);
+            Assert.AreEqual(10f, Add(Catalog.Square).Height, 0.001f);
+            Assert.AreEqual(6.95f, Add(Catalog.Square).Height, 0.001f);
+            Assert.AreEqual(3.9f, Add(Catalog.Square).Height, 0.001f);
+            Assert.IsFalse(Errors(layout).Any(e => e.Contains("overlap")));
+            Add(Catalog.Square); // full
+            Assert.IsTrue(Errors(layout).Any(e => e.Contains("overlap")));
+        }
+
+        [Test]
+        public void TallSailIsMadeToFit()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Scale = 0.4f; // 4 m
+            SailSpec sail = LayoutEdits.AddSail(Make.Layout(mast), mast, Catalog.Gaff, 0, Game);
+            Assert.AreEqual(0.8f, sail.ScaleY, 0.001f);
+            Assert.AreEqual(4f, sail.Height, 0.001f);
+        }
+
+        [Test]
+        public void ResizingKeepsASailOnItsMastAndASquareInShape()
+        {
+            SailSpec square = Make.Sail(Catalog.Square, 3f);
+            square.AsCame = true;
+            MastSpec mast = Make.Mast("m", 0f, square);
+            LayoutEdits.Resize(Make.Layout(mast), mast, square, 2f, 1f, Game);
+            Assert.AreEqual(1.8f, square.ScaleZ, 0.001f);
+            Assert.AreEqual(4f, square.Height, 0.001f); // 6 m tall, and the mast's foot is 2 m below the band
+            Assert.IsFalse(square.AsCame);
+        }
+
+        [Test]
+        public void FacingPointsTheRightWay()
+        {
+            foreach (Vector3 way in new[] { Vector3.up, Vector3.down, Vector3.forward, Vector3.back, Vector3.right, new Vector3(1f, 2f, -3f).normalized })
+                AssertNear(way, StayMath.Turned(LayoutEdits.Facing(way), Vector3.forward));
+        }
+
+        [Test]
+        public void MirrorIsTheOtherSide()
+        {
+            var winch = new WinchSpec { Position = new Vector3(1f, 2f, 3f), Angles = new Vector3(20f, 50f, 10f) };
+            WinchSpec mirror = winch.Mirror();
+            AssertNear(new Vector3(-1f, 2f, 3f), mirror.Position);
+            foreach (Vector3 axis in new[] { Vector3.forward, Vector3.up })
+            {
+                Vector3 seen = StayMath.Turned(winch.Angles, axis);
+                AssertNear(new Vector3(-seen.x, seen.y, seen.z), StayMath.Turned(mirror.Angles, axis));
+            }
+        }
+
+        [Test]
+        public void MastMustStandOnSomething()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            string Stands() => string.Join(";", LayoutRules.Check(Make.Layout(mast), Game, new Hull()).Where(p => p.Error).Select(p => p.Text).ToArray());
+            Assert.AreEqual("", Stands());
+            mast.Foot = new Vector3(0f, 2f, 0f);
+            StringAssert.Contains("in the air", Stands());
+            mast.Foot = new Vector3(3f, 1f, 0f);
+            StringAssert.Contains("doesn't stand on the ship", Stands());
+        }
+
+        [Test]
+        public void TopmastStandsOnItsMast()
+        {
+            MastSpec mast = Make.Mast("m", 0f), top = Make.Mast("top", 5f);
+            mast.Lean = new Vector3(-10f, 0f, 0f);
+            ShipLayout layout = Make.Layout(mast, top);
+            LayoutEdits.Stack(layout, top, mast, Game);
+            Assert.AreEqual(mast.Lean, top.Lean);
+            Assert.IsEmpty(LayoutRules.Check(layout, Game, new Hull()).Where(p => p.Error));
+        }
+
+        private static List<string> Errors(ShipLayout layout) =>
+            LayoutRules.Check(layout, Game).Where(p => p.Error).Select(p => p.Text).ToList();
+
+        internal static void AssertNear(Vector3 expected, Vector3 actual) => Assert.Less((expected - actual).magnitude, 0.001f, $"{expected} / {actual}");
+    }
+
+    public class WinchPlacerTests
+    {
+        private static readonly Catalog Game = new Catalog();
+
+        private static void Place(ShipLayout layout) => Assert.AreEqual(0, WinchPlacer.PlaceRest(layout, Game, new Hull()));
+
+        [Test]
+        public void SquaresOnATopmastTurnWithThoseBelow()
+        {
+            MastSpec main = Make.Mast("main", 0f, Make.Gaff(9f), Make.Sail(Catalog.Square, 9f)), top = Make.Mast("top", 0f, Make.Sail(Catalog.Square, 9f));
+            ShipLayout layout = Make.Layout(main, top);
+            LayoutEdits.Stack(layout, top, main, Game);
+            Place(layout);
+            Assert.IsNull(top.Sails[0].Port);
+            Assert.IsNotNull(main.Sails[1].Port);
+            Assert.IsEmpty(LayoutRules.Check(layout, Game, new Hull()));
+
+            main.Sails.RemoveAt(1); // now it needs its own
+            Assert.IsTrue(LayoutRules.Check(layout, Game, new Hull()).Any(p => p.Error));
+            Place(layout);
+            Assert.IsNotNull(top.Sails[0].Port);
+            main.Sails.Add(Make.Sail(Catalog.Square, 9f));
+            WinchNeeds.Settle(top, Game, layout);
+            Assert.IsNull(top.Sails[0].Port);
+        }
+
+        [Test]
+        public void TopmastIsWorkedFromTheDeck()
+        {
+            MastSpec main = Make.Mast("main", 0f, Make.Gaff(9f)), top = Make.Mast("top", 0f, Make.Sail(Catalog.Square, 9f)), higher = Make.Mast("higher", 0f, Make.Sail(Catalog.Square, 9f));
+            ShipLayout layout = Make.Layout(main, top, higher);
+            LayoutEdits.Stack(layout, top, main, Game);
+            LayoutEdits.Stack(layout, higher, top, Game);
+            Place(layout);
+            foreach (MastSpec mast in new[] { top, higher })
+                Assert.Less(mast.Sails[0].Halyard.Position.y, 3.5f);
+        }
+
+        [Test]
+        public void EveryLineGetsAWinchAndNoneShareAPlace()
+        {
+            MastSpec main = Make.Mast("main", 0f, Make.Sail(Catalog.Square, 10f), Make.Sail(Catalog.Square, 6f), Make.Sail(Catalog.Gaff, 6f)),
+                mizzen = Make.Mast("mizzen", -7f, Make.Sail(Catalog.Gaff, 9f), Make.Sail(Catalog.Gaff, 3f));
+            ShipLayout layout = Make.Layout(main, mizzen, Make.Stay(main, Make.Sail(Catalog.Jib, 11f)));
+            Place(layout);
+            Assert.IsFalse(LayoutRules.Check(layout, Game).Any(p => p.Text.Contains("winch")));
+            Assert.AreEqual(6 + 4 + 3, LayoutEdits.Winches(layout).Count());
+        }
+
+        [Test]
+        public void HalyardIsAtChestHeightAboveTheDeckUnderTheRoof()
+        {
+            MastSpec mast = Make.Mast("m", -7f, Make.Sail(Catalog.Gaff, 9f));
+            mast.Foot.y = 0.8f; // stepped below the deck
+            Place(Make.Layout(mast));
+            WinchSpec winch = mast.Sails[0].Halyard;
+            LayoutEditsTests.AssertNear(new Vector3(0f, 2.1f, -7.23f), winch.Position); // above the board at 1 m, not the one just under it
+            LayoutEditsTests.AssertNear(Vector3.back, StayMath.Turned(winch.Angles, Vector3.forward));
+        }
+
+        [Test]
+        public void SheetsAreAPairAndTheNextPairGoesElsewhere()
+        {
+            MastSpec one = Make.Mast("one", 2f, Make.Sail(Catalog.Square, 9f)), two = Make.Mast("two", 2f, Make.Sail(Catalog.Square, 9f)),
+                three = Make.Mast("three", 2f, Make.Sail(Catalog.Square, 9f));
+            Place(Make.Layout(one, two, three));
+            foreach (SailSpec sail in new[] { one, two, three }.Select(m => m.Sails[0]))
+            {
+                Assert.Greater(sail.Starboard.Position.x, 0f);
+                LayoutEditsTests.AssertNear(sail.Starboard.Mirror().Position, sail.Port.Position);
+            }
+            Assert.AreEqual(-3f, one.Sails[0].Port.Position.z, 0.001f);
+            Assert.AreEqual(3f, two.Sails[0].Port.Position.z, 0.001f);
+            Assert.AreEqual(-2.6f, three.Sails[0].Port.Position.z, 0.001f); // both places taken: beside the first
+        }
+
+        [Test]
+        public void WinchesThatAreThereStay()
+        {
+            SailSpec square = Make.Sail(Catalog.Square, 9f, Line.Port);
+            WinchSpec port = square.Port;
+            port.Position = new Vector3(-1.5f, 2f, -1f);
+            Place(Make.Layout(Make.Mast("m", 0f, square)));
+            Assert.AreSame(port, square.Port);
+            LayoutEditsTests.AssertNear(new Vector3(1.5f, 2f, -1f), square.Starboard.Position);
+        }
+    }
+}

@@ -1,0 +1,144 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    public class Problem
+    {
+        /// <summary>The ship can't be finished like this. Otherwise it is only advice.</summary>
+        public bool Error;
+        public SparSpec Spar;
+        public string Text;
+        /// <summary>The sails (SailSpec) and winches (WinchSpec) it is about. If there are none, it is about the mast or stay.</summary>
+        public object[] Parts = new object[0];
+
+        public override string ToString() => (Error ? "" : "(advice) ") + (Spar != null ? Spar.Name + ": " : "") + Text;
+    }
+
+    /// <summary>What makes a rig legal, as far as it can be told from the layout. What needs the ship itself isn't here.</summary>
+    public static class LayoutRules
+    {
+        private const float Slack = 0.1f; // the game's own
+        private const float WinchRoom = 0.1f;
+        private const float ShortestStay = 1f;
+
+        /// <summary>How far above or below a surface a mast's foot may be.</summary>
+        internal const float FootReach = 0.5f;
+
+        /// <param name="hull">To check where masts stand, or null.</param>
+        public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull = null)
+        {
+            var found = new List<Problem>();
+            void Error(SparSpec spar, string text, params object[] parts) => found.Add(new Problem { Error = true, Spar = spar, Text = text, Parts = parts });
+            void Advice(SparSpec spar, string text) => found.Add(new Problem { Spar = spar, Text = text });
+
+            List<SparSpec> spars = layout.Spars().ToList();
+            foreach (IGrouping<string, SparSpec> same in spars.GroupBy(s => s.Name).Where(g => string.IsNullOrEmpty(g.Key) || g.Count() > 1))
+                Error(same.First(), string.IsNullOrEmpty(same.Key) ? "has no name" : "another part has the same name");
+            foreach (IGrouping<int, SparSpec> same in spars.Where(s => s.Slot >= 0).GroupBy(s => s.Slot).Where(g => g.Count() > 1))
+                Error(same.First(), "shares its place in the game's list with " + same.Last().Name);
+
+            foreach (MastSpec mast in layout.Masts)
+            {
+                MastInfo stock = catalog.Mast(mast.Template);
+                if (stock == null)
+                    Error(mast, "the ship this mast comes from isn't in the game");
+                foreach (SailSpec sail in mast.Sails)
+                    if (catalog.Sail(sail.Prefab)?.Staysail == true)
+                        Error(mast, catalog.Sail(sail.Prefab).Name + " belongs on a stay", sail);
+                if (hull != null && !Stands(mast))
+                    Error(mast, hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "stands in the air" : "doesn't stand on the ship");
+                if (stock != null)
+                    CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
+            }
+
+            foreach (StaySpec stay in layout.Stays)
+            {
+                if (!StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower))
+                {
+                    Error(stay, "one of its ends is on a mast that is gone");
+                    continue;
+                }
+                float length = (upper - lower).magnitude;
+                if (length < ShortestStay)
+                    Error(stay, "its ends are too close together");
+                foreach (SailSpec sail in stay.Sails)
+                    if (catalog.Sail(sail.Prefab)?.Staysail == false)
+                        Error(stay, catalog.Sail(sail.Prefab).Name + " belongs on a mast", sail);
+                string cantCarry = StayMath.CantCarry(upper, lower);
+                if (cantCarry != null && stay.Sails.Count > 0)
+                    Error(stay, "can't carry a sail: " + cantCarry);
+                CheckHeights(stay, length, 0f);
+            }
+
+            var winches = new List<KeyValuePair<Need, WinchSpec>>();
+            foreach (SparSpec spar in spars)
+            {
+                List<Need> needs = WinchNeeds.Of(spar, catalog, layout);
+                foreach (Need need in needs)
+                {
+                    if (need.Met)
+                        winches.Add(new KeyValuePair<Need, WinchSpec>(need, need.Winch));
+                    else
+                        Error(spar, $"{catalog.Sail(need.Sail.Prefab).Name} needs a winch for its {NameOf(need.Line)}", need.Sail);
+                }
+                int fitted = spar.Sails.Sum(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }.Count(w => w != null));
+                int spare = fitted - needs.Count(n => n.Met) - spar.Sails.Where(s => catalog.Sail(s.Prefab) == null)
+                    .Sum(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }.Count(w => w != null));
+                if (spare > 0)
+                    Advice(spar, spare == 1 ? "a winch works nothing" : spare + " winches work nothing");
+            }
+            for (int i = 0; i < winches.Count; i++)
+                for (int j = i + 1; j < winches.Count; j++)
+                    if ((winches[i].Value.Position - winches[j].Value.Position).magnitude < WinchRoom)
+                        Error(winches[i].Key.Spar, $"two winches are in the same place ({NameOf(winches[i].Key.Line)}, {NameOf(winches[j].Key.Line)})", winches[i].Value, winches[j].Value);
+            if (spars.All(s => s.Sails.Count == 0))
+                Advice(null, "she has no sails");
+            return found;
+
+            void CheckHeights(SparSpec spar, float band, float reach)
+            {
+                foreach (SailSpec sail in spar.Sails)
+                {
+                    SailInfo info = catalog.Sail(sail.Prefab);
+                    if (info == null)
+                        Error(spar, "sail " + sail.Prefab + " isn't in the game");
+                    else if (sail.Height > band + Slack)
+                        Error(spar, info.Name + " is higher than the " + (spar is StaySpec ? "stay" : "mast"), sail);
+                    else if (sail.Height - info.Height * sail.ScaleY < -Slack - reach)
+                        Error(spar, info.Name + " is too tall to hang there", sail);
+                }
+                for (int i = 0; i < spar.Sails.Count; i++)
+                    for (int j = i + 1; j < spar.Sails.Count; j++)
+                        if (Overlap(spar.Sails[i], spar.Sails[j], catalog))
+                            Error(spar, $"{catalog.Sail(spar.Sails[i].Prefab).Name} and {catalog.Sail(spar.Sails[j].Prefab).Name} overlap", spar.Sails[i], spar.Sails[j]);
+            }
+
+            bool Stands(MastSpec mast) =>
+                hull.Surfaces(mast.Foot.x, mast.Foot.z).Any(y => Mathf.Abs(y - mast.Foot.y) <= FootReach)
+                || layout.Masts.Any(o => o != mast && catalog.Mast(o.Template) != null
+                                         && LayoutEdits.IsOn(o, catalog.Mast(o.Template), mast.Foot));
+        }
+
+        /// <summary>As the game has it: they may not even touch, but a gaff sail and a square share a mast.</summary>
+        public static bool Overlap(SailSpec a, SailSpec b, IRigCatalog catalog)
+        {
+            SailInfo one = catalog.Sail(a.Prefab), other = catalog.Sail(b.Prefab);
+            if (one == null || other == null || one.Gaff && other.Square || one.Square && other.Gaff)
+                return false;
+            return Mathf.Max(a.Height - one.Height * a.ScaleY, b.Height - other.Height * b.ScaleY) <= Mathf.Min(a.Height, b.Height);
+        }
+
+        public static string NameOf(WinchSpec.List line)
+        {
+            switch (line)
+            {
+                case WinchSpec.List.Halyard: return "halyard";
+                case WinchSpec.List.Middle: return "sheet";
+                case WinchSpec.List.Port: return "port sheet";
+                default: return "starboard sheet";
+            }
+        }
+    }
+}

@@ -1,0 +1,619 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>
+    /// A ship's rig as we built it. While she has one, her stock masts are hidden. Rigs are only ever put on by the game
+    /// loading a ship's customization with a layout attached (Records), whether from a save, a cancelled order or here.
+    /// </summary>
+    public class Rig : MonoBehaviour
+    {
+        /// <summary>A mast's frame when it stands straight: z up, x forward, y to starboard, as the game expects.</summary>
+        public static readonly Quaternion Upright = Quaternion.LookRotation(Vector3.up, Vector3.right);
+
+        /// <summary>Shipyard Expansion's cure for winches that misbehave at exact right angles.</summary>
+        public static readonly Quaternion WinchTilt = Quaternion.Euler(0.1f, 0f, 0f);
+
+        public readonly List<Mast> Masts = new List<Mast>();
+        public ShipLayout Layout { get; private set; }
+
+        private BoatRefs refs;
+        private Mast reference;
+        private SaveBoatCustomizationData stock;
+#if DEBUG
+        internal SaveBoatCustomizationData Stock { set => stock = value; }
+#endif
+        private readonly List<GameObject> mounts = new List<GameObject>();
+        private readonly List<Mesh> meshes = new List<Mesh>();
+
+        /// <summary>A stock mast, fitted or not, to show where things are in the ship and in the copy people walk on.</summary>
+        internal static Mast Reference(BoatRefs ship) =>
+            ship.GetComponentsInChildren<Mast>(true).First(m => m.walkColMast && IsUpright(m) && !m.GetComponent<BuiltMast>());
+
+        public static bool IsUpright(Mast mast) => !mast.onlyStaysails && !mast.onlySquareSails;
+
+        // ---- Putting on and taking off ----
+
+        /// <summary>Turns the ship's stock rig into one of ours, the same in every way.</summary>
+        public static Rig Convert(BoatRefs ship) => Install(ship, StockRig.Capture(ship));
+
+        public static Rig Install(BoatRefs ship, ShipLayout layout)
+        {
+            if (ship.GetComponent<Rig>())
+                throw new InvalidOperationException(ship.name + " already has a built rig");
+            var customization = ship.GetComponent<SaveableBoatCustomization>();
+            // A stock rig is legal by the game's own rules, whatever ours make of it.
+            List<Problem> errors = LayoutRules.Check(layout, new GameCatalog()).Where(p => p.Error).ToList();
+            if (errors.Count > 0 && !layout.FromStock)
+                throw new InvalidOperationException(string.Join("; ", errors.Select(p => p.ToString()).ToArray()));
+            SaveBoatCustomizationData stock = customization.GetData();
+            SaveBoatCustomizationData bare = customization.GetData();
+            bare.sails.Clear();
+            GiveSlots(ship, layout);
+            string json = layout.ToJson();
+            if (ShipLayout.FromJson(json).Outline() != layout.Outline()) // before anything is taken off the ship
+                throw new InvalidOperationException("the layout doesn't survive being saved");
+            if (layout.FromStock)
+                foreach (SparSpec spar in layout.Spars())
+                    ExpansionData.Move(ship, spar.Template.Slot, spar.Slot);
+            Records.Attach(bare, json);
+            customization.LoadData(bare);
+            var rig = ship.GetComponent<Rig>();
+            if (rig)
+                rig.stock = stock;
+            return rig;
+        }
+
+        /// <summary>
+        /// Takes our rig off. A converted ship gets her sails back on her stock masts, as they are now. Any other gets the
+        /// sails she had before, if that was in this session; otherwise her poles are bare.
+        /// </summary>
+        public void Remove()
+        {
+            BoatRefs ship = refs;
+            var customization = ship.GetComponent<SaveableBoatCustomization>();
+            SaveBoatCustomizationData data = stock;
+            if (Layout.FromStock || data == null)
+                data = customization.GetData(); // also brings the layout up to date
+            if (Layout.FromStock)
+                data.sails.AddRange(Layout.Spars().SelectMany(m => m.Sails.Select(s => new SaveSailData
+                {
+                    prefabIndex = s.Prefab, mastIndex = m.Template.Slot, installHeight = s.Height / ((m as MastSpec)?.Scale ?? 1f), sailColor = s.Color,
+                    minAngle = s.MinAngle, maxAngle = s.MaxAngle, health = 100f, scaleY = s.ScaleY, scaleZ = s.ScaleZ
+                })));
+            if (Layout.FromStock)
+                foreach (SparSpec spar in Layout.Spars())
+                    ExpansionData.Move(ship, spar.Slot, spar.Template.Slot);
+            Records.Detach(data);
+            customization.LoadData(data);
+        }
+
+        /// <summary>
+        /// Another layout in place of this one, while the ship is in a shipyard. Unlike all other ways this doesn't go
+        /// through the game's records, which would undo what has been ordered but not confirmed. It may be an illegal one.
+        /// </summary>
+        internal static Rig Rebuild(BoatRefs ship, ShipLayout layout)
+        {
+            var old = ship.GetComponent<Rig>();
+            SaveBoatCustomizationData stock = old.stock;
+            GiveSlots(ship, layout);
+            old.TakeDown();
+            try
+            {
+                Build(ship, layout);
+            }
+            finally
+            {
+                ship.GetComponent<Rig>().stock = stock; // also if it fails, as another layout is put on then
+            }
+            return ship.GetComponent<Rig>();
+        }
+
+        private static void GiveSlots(BoatRefs ship, ShipLayout layout)
+        {
+            foreach (SparSpec spar in layout.Spars().Where(m => m.Slot < 0))
+            {
+                IEnumerable<int> free = Enumerable.Range(0, ship.masts.Length).Reverse()
+                    .Where(i => !ship.masts[i] && layout.Spars().All(m => m.Slot != i));
+                // The list is made longer to match when the rig is built.
+                spar.Slot = free.Any() ? free.First() : Mathf.Max(ship.masts.Length, layout.Spars().Max(m => m.Slot) + 1);
+            }
+        }
+
+        internal static void Build(BoatRefs ship, ShipLayout layout)
+        {
+            var rig = ship.gameObject.AddComponent<Rig>();
+            rig.refs = ship;
+            rig.Layout = layout;
+            rig.reference = Reference(ship);
+            foreach (Mast mast in ship.masts.Where(m => m && m.sails != null && rig.Hides(m)))
+                mast.RemoveAllSails();
+            rig.HideStock();
+            int slots = layout.Spars().Select(m => m.Slot + 1).DefaultIfEmpty(0).Max();
+            if (ship.masts.Length < slots)
+                Array.Resize(ref ship.masts, slots); // a mod that made the list longer is gone
+            var catalog = new GameCatalog();
+            foreach (SparSpec spar in layout.Spars())
+                WinchNeeds.Settle(spar, catalog, layout);
+            foreach (MastSpec spec in layout.Masts.OrderBy(m => m.Foot.y)) // a topmast's squares join those below
+            {
+                // What can't be built stays in the layout, so that it is saved again and returns with its mod.
+                if (!spec.Template.Find())
+                    Debug.LogWarning($"[Ship Builder] {ship.name}: {spec.Name} left out, no mast {spec.Template.Name} on ship {spec.Template.Ship}");
+                else if (spec.Slot < 0 || ship.masts[spec.Slot])
+                    Debug.LogError($"[Ship Builder] {ship.name}: {spec.Name} left out, slot {spec.Slot} is taken");
+                else
+                    rig.AddMast(spec);
+            }
+            foreach (StaySpec spec in layout.Stays)
+            {
+                if (!StayMath.Ends(layout, spec, out Vector3 upper, out Vector3 lower))
+                    Debug.LogWarning($"[Ship Builder] {ship.name}: {spec.Name} left out, a mast it is made fast to is gone");
+                else if (spec.Slot < 0 || ship.masts[spec.Slot])
+                    Debug.LogError($"[Ship Builder] {ship.name}: {spec.Name} left out, slot {spec.Slot} is taken");
+                else
+                    rig.AddStay(spec, upper, lower);
+            }
+        }
+
+        /// <summary>Clears our parts away, so that the game can load the ship's customization afresh.</summary>
+        internal void TakeDown()
+        {
+            foreach (Mast mast in Masts)
+            {
+                mast.RemoveAllSails();
+                refs.masts[mast.orderIndex] = null;
+                mast.reefWinch = mast.midAngleWinch = mast.leftAngleWinch = mast.rightAngleWinch = new GPButtonRopeWinch[0];
+                // They are only gone at the end of the frame, and must not be in the way of the new ones until then.
+                mast.walkColMast.gameObject.SetActive(false);
+                mast.gameObject.SetActive(false);
+                Destroy(mast.walkColMast.gameObject);
+                Destroy(mast.gameObject);
+            }
+            foreach (GameObject mount in mounts)
+            {
+                mount.SetActive(false);
+                Destroy(mount);
+            }
+            foreach (Mesh mesh in meshes)
+                Destroy(mesh);
+            Masts.Clear();
+            DestroyImmediate(this);
+        }
+
+        /// <summary>The square on the masts below that a mast's squares turn with, or null.</summary>
+        internal Sail SquareBelow(BuiltMast mast)
+        {
+            var catalog = new GameCatalog();
+            for (var spec = mast.Spec as MastSpec; spec != null;)
+            {
+                spec = LayoutEdits.Below(Layout, spec, catalog);
+                Mast below = spec == null ? null : Masts.FirstOrDefault(m => m && m.GetComponent<BuiltMast>().Spec == spec);
+                GameObject square = below ? below.sails.LastOrDefault(s => s && s.GetComponent<Sail>().squareSail) : null;
+                if (square)
+                    return square.GetComponent<Sail>();
+            }
+            return null;
+        }
+
+        /// <summary>Joins the topmasts above a mast to its squares again, after those have changed.</summary>
+        internal void JoinAbove(BuiltMast mast)
+        {
+            var catalog = new GameCatalog();
+            foreach (Mast above in Masts.Where(m => m && m.GetComponent<BuiltMast>().Spec is MastSpec spec && LayoutEdits.Below(Layout, spec, catalog) == mast.Spec).ToList())
+                above.UpdateControllerAttachments();
+        }
+
+        /// <summary>The layout as the ship is now: sails may have been moved, resized, dyed or taken off in a shipyard.</summary>
+        public string Snapshot()
+        {
+            var catalog = new GameCatalog();
+            foreach (Mast mast in Masts)
+            {
+                var built = mast.GetComponent<BuiltMast>();
+                built.Spec.Sails.Clear();
+                foreach (GameObject hung in mast.sails)
+                {
+                    if (!built.BySail.TryGetValue(hung, out BuiltMast.Lines lines) || lines.Spec == null)
+                        continue;
+                    Sail sail = hung.GetComponent<Sail>();
+                    lines.Spec.Height = sail.GetCurrentInstallHeight();
+                    lines.Spec.ScaleY = sail.GetScaleY();
+                    lines.Spec.ScaleZ = sail.GetScaleZ();
+                    lines.Spec.Color = sail.activeColor;
+                    lines.Spec.Look = SailLook.Of(sail) ?? lines.Spec.Look;
+                    lines.Spec.MinAngle = sail.minAngle;
+                    lines.Spec.MaxAngle = sail.maxAngle;
+                    built.Spec.Sails.Add(lines.Spec);
+                }
+                WinchNeeds.Settle(built.Spec, catalog, Layout);
+            }
+            return Layout.ToJson();
+        }
+
+        // ---- The stock rig ----
+
+        /// <summary>Bowsprits stay: they are part of the hull's fittings.</summary>
+        public bool Hides(Mast mast) => !mast.GetComponent<BuiltMast>() && !mast.onlySquareSails;
+
+        public void HideStock()
+        {
+            foreach (Mast mast in refs.GetComponentsInChildren<Mast>(true).Where(Hides))
+            {
+                mast.gameObject.SetActive(false);
+                if (mast.walkColMast)
+                    mast.walkColMast.gameObject.SetActive(false);
+                var option = mast.GetComponent<BoatPartOption>();
+                if (option && option.childOptions != null && !Layout.Masts.Any(m => m.KeepFittings && m.Template.Find() == mast))
+                    foreach (GameObject child in option.childOptions.Where(c => c))
+                        child.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// How much heavier she is than the game thinks. It counts the stock masts though they are hidden, and doesn't
+        /// know ours or their sails.
+        /// </summary>
+        public float ExtraMass(Func<Sail, float> sailMass)
+        {
+            float mass = 0f;
+            foreach (BoatPart part in refs.GetComponent<BoatCustomParts>().availableParts)
+            {
+                BoatPartOption option = part.GetActiveOption();
+                Mast mast = option.GetComponent<Mast>();
+                if (mast && Hides(mast))
+                    mass -= option.mass;
+            }
+            foreach (Mast mast in Masts)
+            {
+                var built = mast.GetComponent<BuiltMast>();
+                mass += built.Mass;
+                foreach (GameObject sail in mast.sails)
+                    mass += sailMass(sail.GetComponent<Sail>());
+            }
+            return mass;
+        }
+
+        // ---- Masts ----
+
+        public Mast AddMast(MastSpec spec)
+        {
+            Mast template = spec.Template.Find();
+            Transform ship = refs.transform;
+
+            // Local axes the game expects of a mast: z up it, x forward, y to starboard. Its origin is at the top.
+            Quaternion lean = Quaternion.Euler(spec.Lean);
+            Quaternion facing = ship.rotation * lean * Upright;
+            float length = MastLength(template) * spec.Scale;
+            Vector3 top = ship.TransformPoint(spec.Foot + lean * Vector3.up * length);
+
+            GameObject made = MakeSpar(spec, top, facing);
+            Transform model = CopyModel(template, spec.KeepFittings, made.transform);
+            model.localPosition = Vector3.zero;
+            model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
+            model.localScale = Vector3.one * spec.Scale;
+
+            var part = template.GetComponent<BoatPartOption>();
+            var mast = made.AddComponent<Mast>();
+            mast.mastHeight = template.mastHeight * spec.Scale;
+            mast.extraBottomHeight = template.extraBottomHeight * spec.Scale;
+            mast.mastCols = model.GetComponents<CapsuleCollider>();
+            foreach (CapsuleCollider col in mast.mastCols)
+                col.isTrigger = true;
+            mast.walkColMast = MakeWalkTwin(template, spec, top, facing);
+            Complete(mast, spec, part ? part.mass * spec.Scale * spec.Scale * spec.Scale : 0f,
+                template.transform.InverseTransformPoint(template.mastReefAtt[0].position) * spec.Scale);
+            return mast;
+        }
+
+        /// <summary>Inactive until it is complete: Mast.Awake registers with the ship and reads the winches at once.</summary>
+        private GameObject MakeSpar(SparSpec spec, Vector3 top, Quaternion facing)
+        {
+            var made = new GameObject(spec.Name) { layer = reference.gameObject.layer };
+            made.SetActive(false);
+            made.transform.SetParent(reference.transform.parent, false);
+            made.transform.SetPositionAndRotation(top, facing);
+            return made;
+        }
+
+        private void Complete(Mast mast, SparSpec spec, float mass, Vector3 halyardPoint)
+        {
+            var built = mast.gameObject.AddComponent<BuiltMast>();
+            built.Spec = spec;
+            built.Mass = mass;
+            built.HalyardPoint = halyardPoint;
+            mast.orderIndex = spec.Slot;
+            mast.shipRigidbody = refs.GetComponent<Rigidbody>();
+            mast.maxSails = spec.Sails.Count; // the game's shipyard can't give a new sail winches
+            mast.reefWinch = mast.midAngleWinch = mast.leftAngleWinch = mast.rightAngleWinch = new GPButtonRopeWinch[0];
+            mast.midRopeAtt = mast.mastReefAtt = mast.mastReefAttExtension = new Transform[0];
+            mast.startSailPrefabs = new GameObject[0];
+            mast.startSailsHeightOffsets = new float[0];
+
+            Masts.Add(mast);
+            mast.gameObject.SetActive(true);
+            foreach (SailSpec sail in spec.Sails)
+                AddSail(mast, sail);
+        }
+
+        // ---- Stays ----
+
+        /// <summary>How far a stock stay may be stretched or squeezed, as a part of its length.</summary>
+        private const float StayStretch = 0.03f;
+
+        private const float StayMassPerMetre = 1f; // as most stock ones
+
+        private Mast AddStay(StaySpec spec, Vector3 upper, Vector3 lower)
+        {
+            Transform ship = refs.transform;
+            float length = (upper - lower).magnitude;
+            Vector3 top = ship.TransformPoint(upper);
+            // Local axes the game expects of a stay: z up it, y to starboard.
+            Quaternion facing = ship.rotation * Quaternion.LookRotation(upper - lower, Vector3.right);
+            GameObject made = MakeSpar(spec, top, facing);
+            var mast = made.AddComponent<Mast>();
+            mast.onlyStaysails = true;
+            mast.mastCols = new CapsuleCollider[0];
+
+            Mast template = spec.Template?.Find();
+            float stretch = template ? length / MastLength(template) : 0f;
+            float mass = StayMassPerMetre * length;
+            if (template && !StayMath.Reversed(template) && Mathf.Abs(stretch - 1f) <= StayStretch)
+            {
+                Transform model = CopyModel(template, true, made.transform);
+                model.localPosition = Vector3.zero;
+                model.localRotation = Quaternion.identity;
+                model.localScale = new Vector3(1f, 1f, stretch);
+                mast.mastHeight = template.mastHeight * stretch;
+                var part = template.GetComponent<BoatPartOption>();
+                if (part)
+                    mass = part.mass;
+            }
+            else
+            {
+                Mesh mesh = StayMesh.Make(length, spec.Radius);
+                meshes.Add(mesh);
+                var model = new GameObject("model") { layer = made.layer };
+                model.transform.SetParent(made.transform, false);
+                model.AddComponent<MeshFilter>().sharedMesh = mesh;
+                // The hull's own rope, if she has any.
+                Mast rope = refs.GetComponentsInChildren<Mast>(true).FirstOrDefault(m => m.onlyStaysails && m.GetComponent<MeshRenderer>());
+                model.AddComponent<MeshRenderer>().sharedMaterial = (rope ? rope : reference).GetComponent<MeshRenderer>().sharedMaterial;
+                mast.mastHeight = length - StayMath.Fittings;
+            }
+
+            // Nobody walks into a stay, but the swing check of its sails needs a place to stand.
+            mast.walkColMast = MakeTwinObject(spec, top, facing).transform;
+            Complete(mast, spec, mass, Vector3.zero);
+            return mast;
+        }
+
+        /// <summary>
+        /// The part people walk into, and the sails' swing is measured against. It takes its size from its mesh and stays
+        /// at scale 1: the game puts the swing check inside it, and only leaves out this very object as an obstacle, so
+        /// neither a scaled object nor a scaled child would do.
+        /// </summary>
+        private Transform MakeWalkTwin(Mast template, MastSpec spec, Vector3 top, Quaternion facing)
+        {
+            GameObject twin = MakeTwinObject(spec, top, facing);
+            twin.tag = template.walkColMast.tag;
+
+            Quaternion turn = Quaternion.Euler(0f, 0f, spec.Turn);
+            var source = template.walkColMast.GetComponent<MeshCollider>();
+            if (source && source.sharedMesh.isReadable)
+            {
+                Mesh mesh = Instantiate(source.sharedMesh);
+                mesh.vertices = mesh.vertices.Select(v => turn * v * spec.Scale).ToArray();
+                mesh.RecalculateBounds();
+                var col = twin.AddComponent<MeshCollider>();
+                col.convex = source.convex;
+                col.sharedMaterial = source.sharedMaterial;
+                col.sharedMesh = mesh;
+            }
+            else
+            {
+                Bounds bounds = template.GetComponent<MeshFilter>().sharedMesh.bounds;
+                var col = twin.AddComponent<CapsuleCollider>();
+                col.direction = 2;
+                col.center = bounds.center * spec.Scale;
+                col.height = bounds.size.z * spec.Scale;
+                col.radius = MastRadius(template) * spec.Scale;
+            }
+
+            // Its shrouds, if it stands where they fit. These may be scaled children: they are obstacles to the sails on the
+            // stock mast too. The rings around a mast are left out, as a sail can't hang on it without touching them.
+            foreach (Transform fitting in template.walkColMast)
+            {
+                var shape = fitting.GetComponent<MeshCollider>();
+                if (!shape || fitting.GetComponentInChildren<ShipyardSailColChecker>(true)
+                    || !spec.KeepFittings || !ReachesAway(template.walkColMast, fitting, shape.sharedMesh))
+                    continue;
+                GameObject copy = Instantiate(fitting.gameObject, twin.transform);
+                copy.name = fitting.name;
+                copy.transform.localPosition = turn * fitting.localPosition * spec.Scale;
+                copy.transform.localRotation = turn * fitting.localRotation;
+                copy.transform.localScale = fitting.localScale * spec.Scale;
+            }
+            return twin.transform;
+        }
+
+        private GameObject MakeTwinObject(SparSpec spec, Vector3 top, Quaternion facing)
+        {
+            Transform from = reference.transform, to = reference.walkColMast;
+            var twin = new GameObject(spec.Name) { layer = to.gameObject.layer };
+            twin.transform.SetParent(to.parent, false);
+            twin.transform.position = to.TransformPoint(from.InverseTransformPoint(top));
+            twin.transform.rotation = to.rotation * Quaternion.Inverse(from.rotation) * facing;
+            return twin;
+        }
+
+        /// <summary>
+        /// Shrouds and deck blocks hang under the stock masts, shaped for the one place each mast stands. On a mast that
+        /// has moved they would end in the air. Flags are cloth, not plain meshes, and stay.
+        /// </summary>
+        private static bool ReachesAway(Transform mast, Transform fitting, Mesh mesh)
+        {
+            if (!mesh)
+                return false;
+            Bounds bounds = mesh.bounds;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var side = new Vector3((corner & 1) * 2 - 1, (corner & 2) - 1, (corner & 4) / 2 - 1);
+                Vector3 at = mast.InverseTransformPoint(fitting.TransformPoint(bounds.center + Vector3.Scale(bounds.extents, side)));
+                if (new Vector2(at.x, at.y).magnitude > FittingReach)
+                    return true;
+            }
+            return false;
+        }
+
+        private const float FittingReach = 1f;
+
+        public static float MastLength(Mast template) => -template.GetComponent<MeshFilter>().sharedMesh.bounds.min.z;
+
+        public static float MastRadius(Mast template)
+        {
+            Vector3 extents = template.GetComponent<MeshFilter>().sharedMesh.bounds.extents;
+            return Mathf.Min(extents.x, extents.y);
+        }
+
+        /// <summary>The mast's looks and its cloth collider, without its sails, ropes and game parts.</summary>
+        private static Transform CopyModel(Mast template, bool keepFittings, Transform parent)
+        {
+            // The parent is inactive, so nothing in the copy wakes up before it is stripped.
+            GameObject copy = Instantiate(template.gameObject, parent);
+            copy.name = "model";
+            foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
+                         c => c is Sail || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
+                if (part)
+                    DestroyImmediate(part.gameObject);
+            foreach (MonoBehaviour script in copy.GetComponents<MonoBehaviour>())
+                DestroyImmediate(script);
+            if (!keepFittings)
+                foreach (MeshFilter fitting in copy.GetComponentsInChildren<MeshFilter>(true).ToList())
+                    if (fitting && fitting.transform != copy.transform && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))
+                        DestroyImmediate(fitting.gameObject);
+            copy.SetActive(true);
+            return copy.transform;
+        }
+
+        private static Transform Point(Transform parent, string name, Vector3 at)
+        {
+            var point = new GameObject(name).transform;
+            point.SetParent(parent, false);
+            point.localPosition = at;
+            return point;
+        }
+
+        // ---- Sails ----
+
+        public Sail AddSail(Mast mast, SailSpec spec)
+        {
+            var built = mast.GetComponent<BuiltMast>();
+            Transform PointOnMast(PointSpec point, string name) =>
+                point != null ? Point(mast.transform, name, point.At) : null;
+            var lines = new BuiltMast.Lines
+            {
+                Spec = spec,
+                Halyard = AddWinch(built, spec.Halyard, "halyard"),
+                Middle = AddWinch(built, spec.Middle, "middle sheet"),
+                Port = AddWinch(built, spec.Port, "port sheet"),
+                Starboard = AddWinch(built, spec.Starboard, "starboard sheet"),
+                HalyardPoint = PointOnMast(spec.HalyardPoint, "halyard point") ?? Point(mast.transform, "halyard point", built.HalyardPoint),
+                HalyardPoint2 = PointOnMast(spec.HalyardPoint2, "halyard point 2")
+            };
+            if (spec.SheetPoint != null)
+            {
+                lines.SheetPoint = Point(reference.transform.parent, "sheet point, " + mast.name, Vector3.zero);
+                lines.SheetPoint.position = refs.transform.TransformPoint(spec.SheetPoint.At);
+                mounts.Add(lines.SheetPoint.gameObject);
+            }
+            if (built.Winches.Count == 0)
+            {
+                // The game must have a winch for every line. Until there is a real one, one too small to see stands in.
+                WinchSpec any = StockRig.Winch(refs.transform, reference, WinchSpec.List.Halyard, 0);
+                AddWinch(built, any.At(refs.transform.InverseTransformPoint(mast.transform.position), any.Angles), "stand-in")
+                    .transform.parent.localScale = Vector3.one * 0.001f;
+            }
+            built.Pending = lines;
+            mast.LoadSail(new SaveSailData
+            {
+                prefabIndex = spec.Prefab, mastIndex = mast.orderIndex, installHeight = spec.Height, sailColor = spec.Color,
+                minAngle = spec.MinAngle, maxAngle = spec.MaxAngle, health = 100f, scaleY = spec.ScaleY, scaleZ = spec.ScaleZ
+            });
+            Sail sail = built.BySail.First(s => s.Value == lines).Key.GetComponent<Sail>();
+            // The game sorted the sails while the new one was still at the masthead. Now that it hangs at its height, join
+            // the ropes again, or an upper square added before the lower one would keep the sheets.
+            mast.UpdateControllerAttachments();
+            spec.Look?.Apply(sail);
+            if (!spec.Measured)
+                StartCoroutine(MeasureSwing(mast, sail, spec));
+            return sail;
+        }
+
+        private static IEnumerator MeasureSwing(Mast mast, Sail sail, SailSpec spec)
+        {
+            ShipyardSailColChecker checker = sail.GetComponent<SailConnections>().colChecker;
+            while (!GameState.playing)
+                yield return null;
+            yield return new WaitForFixedUpdate();
+            if (!checker)
+                yield break;
+            checker.RunColCheck();
+            while (checker && checker.checking)
+                yield return new WaitForFixedUpdate();
+            if (!sail)
+                yield break;
+            sail.minAngle = checker.colAngleMin;
+            sail.maxAngle = checker.colAngleMax;
+            spec.Measured = true;
+            mast.TopsailsApplyLowestAngle();
+            // Ropes only read the new limits when their length changes.
+            SailConnections lines = sail.GetComponent<SailConnections>();
+            foreach (RopeController rope in new[] { lines.angleControllerMid, lines.angleControllerLeft, lines.angleControllerRight })
+                if (rope)
+                    rope.changed = true;
+        }
+
+        // ---- Winches ----
+
+        private GPButtonRopeWinch AddWinch(BuiltMast mast, WinchSpec spec, string line)
+        {
+            if (spec == null)
+                return null;
+            Mast source = spec.Mast.Find();
+            GPButtonRopeWinch[] list = source ? WinchSpec.ListOf(source, spec.From) : new GPButtonRopeWinch[0];
+            if (spec.Index >= list.Length)
+            {
+                // Its mod may be gone. Any winch of the ship's own will do: a sail must not be left without.
+                Debug.LogWarning($"[Ship Builder] {refs.name}: no winch {spec.From} {spec.Index} on {spec.Mast.Name}, using another");
+                list = reference.reefWinch;
+            }
+            GPButtonRopeWinch template = list[Mathf.Min(spec.Index, list.Length - 1)];
+
+            // A winch turns by its own local angles, so the mount carries the way it faces.
+            var mount = new GameObject("winch mount, " + mast.name + " " + line);
+            mount.SetActive(false);
+            mount.transform.SetParent(reference.transform.parent, false);
+            mount.transform.position = refs.transform.TransformPoint(spec.Position);
+            mount.transform.rotation = refs.transform.rotation * Quaternion.Euler(spec.Angles);
+
+            GPButtonRopeWinch winch = Instantiate(template, mount.transform);
+            winch.name = "winch, " + line;
+            winch.transform.localPosition = Vector3.zero;
+            winch.transform.localRotation = WinchTilt;
+            winch.transform.localScale = template.transform.lossyScale;
+            winch.rope = null;
+            winch.enabled = true; // the stock one may be resting
+            foreach (Component outline in winch.GetComponentsInChildren<Component>(true).Where(c => c.GetType().Name == "Outline").ToList())
+                DestroyImmediate(outline); // the copy makes its own
+            mount.SetActive(true);
+            mounts.Add(mount);
+            mast.Winches.Add(winch);
+            return winch;
+        }
+    }
+}

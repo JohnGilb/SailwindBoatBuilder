@@ -1,0 +1,122 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>
+    /// Reads a ship through the copy of her that people walk on, as her visible meshes can't always be read. That copy
+    /// stands elsewhere in the scene; a mast and its twin there show where.
+    /// </summary>
+    public class Hull : IHull
+    {
+        private const float Above = 25f, Below = 8f;
+        private const float HoldReach = 0.3f;
+
+        private readonly BoatRefs ship;
+        private readonly Mast reference;
+
+        public Hull(BoatRefs ship)
+        {
+            this.ship = ship;
+            reference = Rig.Reference(ship);
+        }
+
+        private Vector3 ToWalk(Vector3 at) =>
+            reference.walkColMast.TransformPoint(reference.transform.InverseTransformPoint(ship.transform.TransformPoint(at)));
+
+        /// <summary>Masts don't count: their colliders come and go with the rig.</summary>
+        private bool IsShip(Collider col, HashSet<Transform> masts)
+        {
+            if (col.isTrigger || !col.transform.IsChildOf(reference.walkColMast.parent))
+                return false;
+            for (Transform part = col.transform; part && part != reference.walkColMast.parent; part = part.parent)
+                if (masts.Contains(part))
+                    return false;
+            return true;
+        }
+
+        private HashSet<Transform> MastTwins() =>
+            new HashSet<Transform>(ship.GetComponentsInChildren<Mast>(true).Where(m => m.walkColMast).Select(m => m.walkColMast));
+
+        public List<float> Surfaces(float x, float z)
+        {
+            Vector3 from = ToWalk(new Vector3(x, Above, z)), down = (ToWalk(new Vector3(x, 0f, z)) - from).normalized;
+            HashSet<Transform> masts = MastTwins();
+            return Physics.RaycastAll(from, down, Above + Below, ~0, QueryTriggerInteraction.Ignore)
+                .Where(h => Vector3.Dot(h.normal, down) < -0.5f && IsShip(h.collider, masts))
+                .Select(h => Above - h.distance).ToList();
+        }
+
+        public List<WinchSpec> Winches(WinchSpec.List line)
+        {
+            var found = new List<WinchSpec>();
+            HashSet<Transform> twins = MastTwins();
+            foreach (Mast mast in ship.GetComponentsInChildren<Mast>(true).Where(m => !m.GetComponent<BuiltMast>()))
+            {
+                GPButtonRopeWinch[] list = WinchSpec.ListOf(mast, line);
+                for (int i = 0; list != null && i < list.Length; i++)
+                {
+                    if (!list[i])
+                        continue;
+                    WinchSpec winch = StockRig.Winch(ship.transform, mast, line, i);
+                    // One that hangs on a mast, or on a cabin that isn't fitted, has nothing to hold it now.
+                    if (line == WinchSpec.List.Halyard || Physics.OverlapSphere(ToWalk(winch.Position), HoldReach).Any(c => IsShip(c, twins)))
+                        found.Add(winch);
+                }
+            }
+            return found;
+        }
+    }
+
+    /// <summary>A mast one can order.</summary>
+    public class MastTemplate
+    {
+        public MastRef Ref;
+        public string Ship, Name;
+        public float Length, Scale;
+
+        private static readonly Dictionary<int, string> ShipNames = new Dictionary<int, string>
+        {
+            { 10, "Dhow" }, { 20, "Sanbuq" }, { 30, "Large dhow" }, { 40, "Cog" }, { 50, "Brig" }, { 70, "Jong" }, { 80, "Junk" }, { 90, "Kakam" }
+        };
+
+        public static string NameOf(BoatRefs ship)
+        {
+            int index = ship.GetComponent<SaveableObject>().sceneIndex;
+            return ShipNames.TryGetValue(index, out string name) ? name : ship.name.Replace("BOAT ", "").Split('(')[0].Trim();
+        }
+
+        public static string NameOf(Mast mast)
+        {
+            var option = mast.GetComponent<BoatPartOption>();
+            return option && !string.IsNullOrEmpty(option.optionName) ? option.optionName : mast.name;
+        }
+
+        /// <summary>Every different mast on any ship in the game.</summary>
+        public static List<MastTemplate> All()
+        {
+            var seen = new HashSet<string>();
+            var all = new List<MastTemplate>();
+            foreach (BoatRefs ship in Resources.FindObjectsOfTypeAll<BoatRefs>()
+                         .Where(b => b.gameObject.scene.IsValid() && b.GetComponent<SaveableObject>())
+                         .OrderBy(b => b.GetComponent<SaveableObject>().sceneIndex))
+                foreach (Mast mast in ship.GetComponentsInChildren<Mast>(true).Where(CanCopy))
+                {
+                    Mesh mesh = mast.GetComponent<MeshFilter>().sharedMesh;
+                    float scale = mast.transform.lossyScale.z;
+                    if (seen.Add(mesh.name + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
+                        all.Add(new MastTemplate
+                        {
+                            Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale
+                        });
+                }
+            return all;
+        }
+
+        private static bool CanCopy(Mast mast) =>
+            Rig.IsUpright(mast) && !mast.GetComponent<BuiltMast>() && mast.walkColMast && mast.GetComponent<MeshFilter>()
+            && mast.GetComponent<MeshFilter>().sharedMesh && mast.GetComponent<MeshRenderer>() && mast.mastReefAtt != null && mast.mastReefAtt.Length > 0 && mast.mastReefAtt[0]
+            && mast.mastHeight > 0f;
+    }
+}
