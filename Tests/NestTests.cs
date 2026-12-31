@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -5,6 +7,25 @@ namespace ShipBuilder.Tests
 {
     public class NestTests
     {
+        /// <summary>A keel timber stands proud amidships, and the walk copy shows it through the deck.</summary>
+        private class Keelson : IHull
+        {
+            private readonly Hull hull = new Hull();
+            public List<float> Surfaces(float x, float z) => Mathf.Abs(x) < 0.2f ? hull.Surfaces(x, z).Concat(new[] { -1.2f }).ToList() : hull.Surfaces(x, z);
+            public List<float> Floors(float x, float z) => Surfaces(x, z);
+            public List<FittingInfo> Fittings() => new List<FittingInfo>();
+            public Hold HoldAt(Vector3 point) => hull.HoldAt(point);
+            public bool HoldsWinch(Vector3 point) => hull.HoldsWinch(point);
+            public float DeepestFoot => hull.DeepestFoot;
+            public MastSpec AsSheCame(string mast) => null;
+            public bool IsFitted(MastRef mast) => hull.IsFitted(mast);
+            public List<WinchSpec> Winches(WinchSpec.List list) => hull.Winches(list);
+            public List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List list) => hull.WinchesOf(mast, list);
+        }
+
+        [Test]
+        public void AKeelsonIsNoDeck() => Assert.AreEqual(1f, WinchPlacer.Deck(new Keelson(), new Vector3(0f, -1.4f, 0f)), 0.001f);
+
         private class WithNest : Catalog
         {
             public override bool HasNest(MastRef template) => true;

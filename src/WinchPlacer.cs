@@ -107,9 +107,17 @@ namespace ShipBuilder
         public static float Deck(IHull hull, Vector3 foot)
         {
             var beside = new[] { new Vector2(0f, -0.6f), new Vector2(0.6f, 0f), new Vector2(-0.6f, 0f), new Vector2(0f, 0.6f) };
-            List<float> decks = beside.Select(b => Standing(hull.Surfaces(foot.x + b.x, foot.z + b.y), foot.y))
+            List<float> decks = beside.Select(b => Standing(Wide(hull, foot.x + b.x, foot.z + b.y), foot.y))
                 .Where(y => y != null).Select(y => y.Value).ToList();
             return decks.Count > 0 ? decks.Min() : foot.y;
+        }
+
+        /// <summary>The surfaces that go on to a side. A keelson doesn't.</summary>
+        private static List<float> Wide(IHull hull, float x, float z)
+        {
+            const float aside = 0.3f, step = 0.3f;
+            List<float> sides = hull.Surfaces(x - aside, z).Concat(hull.Surfaces(x + aside, z)).ToList();
+            return hull.Surfaces(x, z).Where(y => sides.Any(s => Mathf.Abs(s - y) < step)).ToList();
         }
 
         /// <summary>The lowest surface with room to stand up.</summary>
