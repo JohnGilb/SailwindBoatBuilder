@@ -5,6 +5,8 @@ hull: put masts and sails where you like, not only where the shipyard has a plac
 
 **Early days:** there is no release yet, and saves may break between versions. Keep a backup of yours.
 
+AI Tools were used in the development of this mod.
+
 ## Using it
 
 In a shipyard, press **Build her freely** and start from the ship's present rig or a bare hull.
