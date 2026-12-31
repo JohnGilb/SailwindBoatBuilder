@@ -67,6 +67,9 @@ namespace ShipBuilder
         /// <summary>How far down her builders put a mast.</summary>
         float DeepestFoot { get; }
 
+        /// <summary>How her builders put up this mast of hers, without its sails. Null for another ship's, and for one that needs a mast below it.</summary>
+        MastSpec AsBuilt(MastRef part);
+
         /// <summary>Whether a stay can be made fast here.</summary>
         Hold HoldAt(Vector3 point);
 

@@ -21,6 +21,10 @@ namespace ShipBuilder.Tests
 
         public float DeepestFoot => -2f;
 
+        /// <summary>Her own mast that has no foot we can find.</summary>
+        public MastSpec Own;
+        public MastSpec AsBuilt(MastRef part) => Own;
+
         public bool Fitted = true;
         public bool IsFitted(MastRef part) => Fitted;
 
@@ -159,6 +163,18 @@ namespace ShipBuilder.Tests
                 Vector3 seen = StayMath.Turned(winch.Angles, axis);
                 AssertNear(new Vector3(-seen.x, seen.y, seen.z), StayMath.Turned(mirror.Angles, axis));
             }
+        }
+
+        [Test]
+        public void HerOwnMastMayStayWhereItWas()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Foot = new Vector3(0f, 8f, 0f);
+            bool Stands(MastSpec own) => !LayoutRules.Check(Make.Layout(mast), Game, new Hull { Own = own }).Any(p => p.Text.Contains("in the air"));
+            Assert.IsFalse(Stands(null));
+            Assert.IsTrue(Stands(new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Scale = mast.Scale }));
+            Assert.IsFalse(Stands(new MastSpec { Foot = mast.Foot + new Vector3(0f, 0f, 0.5f), Lean = mast.Lean, Scale = mast.Scale }));
+            Assert.IsFalse(Stands(new MastSpec { Foot = mast.Foot, Lean = new Vector3(10f, 0f, 0f), Scale = mast.Scale }));
         }
 
         [Test]

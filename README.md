@@ -29,8 +29,8 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - The yard's **Confirm** keeps the rig. **Cancel**, or leaving, gives the ship back as she came in.
 
 It works on all the game's own ships. Some ships of other mods draw their masts as part of the hull (Swan's and the Harun
-al-Rashid), and those can't be rebuilt; the window says so. The Starling can be rebuilt, but not yet with her own main mast in
-the new rig.
+al-Rashid), and those can't be rebuilt; the window says so. On the Starling, leave her own main
+mast where it is, and take off her lowest and highest stay before you change anything else.
 
 Not there yet: a price for what you build.
 

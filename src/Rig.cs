@@ -244,6 +244,8 @@ namespace ShipBuilder
             var catalog = new GameCatalog();
             foreach (Mast mast in Masts)
             {
+                if (mast.sails == null) // the ship hasn't been switched on since the rig was built, so nothing has changed
+                    continue;
                 var built = mast.GetComponent<BuiltMast>();
                 built.Spec.Sails.Clear();
                 foreach (GameObject hung in mast.sails)

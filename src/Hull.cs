@@ -159,6 +159,17 @@ namespace ShipBuilder
         /// <summary>Which of them are on her now. To notice when that changes.</summary>
         public string Fitted() => new string(Fittings(ship).Select(o => o.gameObject.activeInHierarchy ? '1' : '0').ToArray());
 
+        public MastSpec AsBuilt(MastRef part)
+        {
+            Mast mast = part.Find();
+            if (!mast || !mast.transform.IsChildOf(ship.transform))
+                return null;
+            var option = mast.GetComponent<BoatPartOption>();
+            bool onAnother = option && option.requires != null
+                             && option.requires.Any(r => r && r.GetComponentInChildren<Mast>(true) is Mast below && Rig.IsUpright(below));
+            return onAnother ? null : StockRig.Stand(ship.transform, mast);
+        }
+
         private static bool IsBetweenMasts(Mast stay)
         {
             var option = stay.GetComponent<BoatPartOption>();

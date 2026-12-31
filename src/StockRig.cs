@@ -65,16 +65,22 @@ namespace ShipBuilder
 
         private static MastSpec CaptureMast(Transform ship, Mast mast)
         {
+            MastSpec spec = Stand(ship, mast);
+            CaptureSails(ship, mast, spec, spec.Scale);
+            return spec;
+        }
+
+        /// <summary>Where a stock mast stands, without its sails.</summary>
+        public static MastSpec Stand(Transform ship, Mast mast)
+        {
             Quaternion toShip = Quaternion.Inverse(ship.rotation);
             Quaternion lean = toShip * mast.transform.rotation * Quaternion.Inverse(Rig.Upright);
             float scale = mast.transform.lossyScale.z;
-            var spec = new MastSpec
+            return new MastSpec
             {
                 Name = NameFor(mast), Template = new MastRef(mast), Lean = lean.eulerAngles, Scale = scale, KeepFittings = true,
                 Foot = ship.InverseTransformPoint(mast.transform.position) - lean * Vector3.up * Rig.MastLength(mast) * scale
             };
-            CaptureSails(ship, mast, spec, scale);
-            return spec;
         }
 
         private static string NameFor(Mast mast) => "built " + mast.name + " " + mast.orderIndex; // names repeat on some ships
