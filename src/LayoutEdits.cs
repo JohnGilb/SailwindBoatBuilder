@@ -82,9 +82,11 @@ namespace ShipBuilder
             List<float> deck = places.Where(z => new[] { 0f, broad, -broad }.All(x => hull.Surfaces(x, z).Count > 0)).ToList();
             if (deck.Count == 0)
                 deck = places.Where(z => hull.Surfaces(0f, z).Count > 0).ToList();
+            const float elbowRoom = 1.2f; // around a helm
+            List<float> clear = deck.Where(z => hull.Fittings().All(f => Mathf.Abs(z - FittingEdits.At(layout, f).z) > f.Box.extents.z + elbowRoom)).ToList();
             float best = (stern + bow) / 2f;
             if (deck.Count > 0)
-                best = deck.OrderByDescending(z => layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).Concat(new[] { z - deck[0], deck[deck.Count - 1] - z }).Min()).First();
+                best = (clear.Count > 0 ? clear : deck).OrderByDescending(z => layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).Concat(new[] { z - deck[0], deck[deck.Count - 1] - z }).Min()).First();
             List<float> under = hull.Surfaces(0f, best);
             var foot = new Vector3(0f, under.Count > 0 ? under.Min() : 0f, best);
             foot.y = WinchPlacer.Deck(hull, foot);

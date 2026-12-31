@@ -128,6 +128,10 @@ namespace ShipBuilder
             return found;
         }
 
+        /// <summary>Not counting the marks that Outlines puts on what is in conflict, which may be anywhere.</summary>
+        private static IEnumerable<MeshFilter> ShapesOf(Transform part) =>
+            part.GetComponentsInChildren<MeshFilter>(true).Where(m => m.sharedMesh && m.name != Outlines.MarkName);
+
         private const float LargestStand = 5f;
 
         private static string PathOf(Transform part, Transform root) => part == root ? "" : (part.parent == root ? "" : PathOf(part.parent, root) + "/") + part.name;
@@ -139,7 +143,7 @@ namespace ShipBuilder
             Parts.AddRange(parts);
             Bounds? box = null;
             var hubs = new List<Vector3>();
-            foreach (MeshFilter mesh in parts.SelectMany(p => p.GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh))
+            foreach (MeshFilter mesh in parts.SelectMany(ShapesOf))
             {
                 Bounds shape = mesh.sharedMesh.bounds;
                 if (mesh.GetComponent<GPButtonSteeringWheel>())
@@ -166,7 +170,7 @@ namespace ShipBuilder
             Transform walked = Rig.WalkedCopy(ship);
             MeshCollider[] shapes = walked.GetComponentsInChildren<MeshCollider>(true).Where(c => c.sharedMesh).ToArray();
             var found = new List<Transform>();
-            foreach (MeshFilter mesh in parts.SelectMany(p => p.GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh))
+            foreach (MeshFilter mesh in parts.SelectMany(ShapesOf))
             {
                 Vector3 there = mast.walkColMast.TransformPoint(mast.transform.InverseTransformPoint(mesh.transform.position));
                 foreach (MeshCollider shape in shapes)

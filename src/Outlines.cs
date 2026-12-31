@@ -11,6 +11,8 @@ namespace ShipBuilder
     /// </summary>
     internal class Outlines
     {
+        internal const string MarkName = "conflict outline";
+
         private readonly Dictionary<Object, GameObject> marks = new Dictionary<Object, GameObject>();
 
         /// <param name="parts">Renderers, and objects of the copy of the ship that people walk on.</param>
@@ -41,7 +43,7 @@ namespace ShipBuilder
         private static GameObject Make(Transform parent)
         {
             GameObject mark = Object.Instantiate(ShipyardUI.instance.obstructionOutlinePrefab, parent, false);
-            mark.name = "conflict outline";
+            mark.name = MarkName;
             Object.DestroyImmediate(mark.GetComponent<ObstructionOutline>()); // it takes the outline away at once
             return mark;
         }
