@@ -57,7 +57,7 @@ namespace ShipBuilder
         private string noReport;
         private GameObject judged;
         private bool fit;
-        private GUIStyle solid, solidText, wrapped, bad, good, handle, small, tabs, badLine, noteLine;
+        private GUIStyle solid, solidText, heading, wrapped, bad, good, handle, small, tabs, badLine, noteLine;
         private Texture2D dark;
 
         private float Scale => Mathf.Max(1f, Screen.height / 900f);
@@ -614,7 +614,7 @@ namespace ShipBuilder
         private void Contents()
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label("<b>" + MastTemplate.NameOf(Session.Ship) + "</b>", wrapped);
+            GUILayout.Label("<b>" + MastTemplate.NameOf(Session.Ship) + "</b>", heading);
             GUILayout.FlexibleSpace();
             if (GUILayout.Toggle(showDesigns, "Designs", GUI.skin.button, GUILayout.Width(70f)) != showDesigns)
                 ShowDesigns(!showDesigns);
@@ -1438,6 +1438,7 @@ namespace ShipBuilder
             plate.Apply();
             solid = new GUIStyle { normal = { background = dark } };
             wrapped = new GUIStyle(GUI.skin.label) { wordWrap = true, richText = true };
+            heading = new GUIStyle(wrapped) { wordWrap = false };
             solidText = new GUIStyle(GUI.skin.label) { normal = { background = dark, textColor = Color.white }, padding = new RectOffset(6, 6, 3, 3) };
             bad = new GUIStyle(wrapped) { normal = { textColor = new Color(1f, 0.55f, 0.45f) } };
             good = new GUIStyle(wrapped) { normal = { textColor = new Color(0.6f, 0.95f, 0.6f) } };

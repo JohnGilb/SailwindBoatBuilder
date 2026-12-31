@@ -8,8 +8,8 @@ using UnityEngine;
 namespace ShipBuilder
 {
     /// <summary>
-    /// What a rig costs, by what has changed since she came in. In the game's own units, before the port's exchange rate. Sails are
-    /// on the yard's own bill, and winches, shrouds and rungs come with the sail or mast they are for.
+    /// What a rig costs, by what has changed since she came in. In the game's own units, before the port's exchange rate.
+    /// Winches, shrouds and rungs come with the sail or mast they are for.
     /// </summary>
     public static class Bill
     {
@@ -30,7 +30,8 @@ namespace ShipBuilder
 
         /// <param name="stayRate">The price of one metre of stay on this ship.</param>
         /// <param name="moving">The price of moving a helm or a pump on her.</param>
-        public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving)
+        /// <param name="onTheYardsBill">Prefabs of sails that were ordered in the yard's own menu.</param>
+        public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving, IEnumerable<int> onTheYardsBill = null)
         {
             var bill = new List<Item>();
             foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
@@ -61,6 +62,7 @@ namespace ShipBuilder
                 else if (Mathf.Abs(length - was) > 0.5f) // one that only went along with its mast is in the price of that
                     Add($"stay, {was:0} m -> {length:0} m", Difference((length - was) * stayRate) + length * stayRate * Rigging);
             }
+            Sails();
             foreach (string what in came.Fittings.Concat(now.Fittings).Select(f => f.What).Distinct())
             {
                 FittingSpec old = came.Fittings.FirstOrDefault(f => f.What == what), fitting = now.Fittings.FirstOrDefault(f => f.What == what);
@@ -68,6 +70,34 @@ namespace ShipBuilder
                     Add("move deck fitting", moving);
             }
             return bill;
+
+            void Sails()
+            {
+                List<SailSpec> old = came.Spars().SelectMany(s => s.Sails).ToList(), fresh = now.Spars().SelectMany(s => s.Sails).ToList();
+                float Price(SailSpec sail)
+                {
+                    SailInfo info = catalog.Sail(sail.Prefab);
+                    if (info == null)
+                        return 0f;
+                    float size = (info.Square ? (sail.ScaleY + sail.ScaleZ) / 2f : sail.ScaleY) / info.Scale;
+                    return info.Price * size * size;
+                }
+                string Name(SailSpec sail) => catalog.Sail(sail.Prefab)?.Name;
+                foreach (int prefab in onTheYardsBill ?? new int[0])
+                    fresh.Remove(fresh.LastOrDefault(s => s.Prefab == prefab));
+                // Whichever mast they hang on now. Those of the same size first, so that the others are the ones that were changed.
+                foreach (SailSpec sail in fresh.OrderBy(s => old.Any(o => o.Prefab == s.Prefab && Mathf.Abs(Price(o) - Price(s)) < 0.5f) ? 0 : 1).ToList())
+                {
+                    SailSpec same = old.Where(o => o.Prefab == sail.Prefab).OrderBy(o => Mathf.Abs(Price(o) - Price(sail))).FirstOrDefault();
+                    if (same == null)
+                        Add(Name(sail), Price(sail));
+                    else
+                        Add("resize " + Name(sail), Difference(Price(sail) - Price(same)));
+                    old.Remove(same);
+                }
+                foreach (SailSpec gone in old)
+                    Add("take off " + Name(gone), -Price(gone) * Refund);
+            }
 
             float Difference(float more) => more > 0f ? more : more * Refund;
 
@@ -114,9 +144,31 @@ namespace ShipBuilder
 
         private static readonly ConditionalWeakTable<BoatRefs, ShipLayout> Stock = new ConditionalWeakTable<BoatRefs, ShipLayout>();
 
+        // What the yard owed for sails taken off her stock rig, before we began.
+        private static List<ShipyardRefund> owed;
+        private static int owedCount;
+
+        /// <summary>
+        /// The yard's own menu pays for a sail of ours that is taken off, also for one that was never paid. On our rigs sails are on our
+        /// bill, so only what was owed before stays.
+        /// </summary>
+        internal static void DropRefunds(Shipyard yard, List<ShipyardRefund> refunds)
+        {
+            if (!yard.GetCurrentBoat() || !yard.GetCurrentBoat().GetComponent<Rig>())
+                return;
+            int kept = refunds == owed ? owedCount : 0;
+            if (refunds.Count > kept)
+                refunds.RemoveRange(kept, refunds.Count - kept);
+        }
+
         /// <summary>Her stock rig is about to become one of ours. That is what she came with, unless she had one of ours before.</summary>
         internal static void NoteStock(BoatRefs ship, ShipLayout layout)
         {
+            if (GameState.currentShipyard)
+            {
+                owed = GameState.currentShipyard.GetCurrentRefunds();
+                owedCount = owed.Count;
+            }
             Stock.Remove(ship);
             Stock.Add(ship, ShipLayout.FromJson(layout.ToJson())); // the rig goes on changing its own
         }
@@ -128,7 +180,8 @@ namespace ShipBuilder
             ShipLayout came = Records.LayoutOf(original);
             if (came == null && (!rig || !Stock.TryGetValue(ship, out came)))
                 return new List<Item>();
-            return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee());
+            return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee(),
+                ship.masts.Where(m => m && m.sails != null).SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()).Where(s => !s.IsInstalled()).Select(s => s.prefabIndex));
         }
 
         /// <summary>By her stock stays, as a large ship's cost more.</summary>
@@ -145,6 +198,12 @@ namespace ShipBuilder
     [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.UpdateOrder), typeof(bool))]
     internal static class AddOurBill
     {
+        private static void Prefix(Shipyard __instance, List<ShipyardRefund> ___currentRefunds)
+        {
+            if (___currentRefunds != null)
+                Bill.DropRefunds(__instance, ___currentRefunds);
+        }
+
         private static void Postfix(Shipyard __instance, SaveBoatCustomizationData ___originalData, ref int ___currentOrderTotal)
         {
             if (!Bill.Charged() || !__instance.GetCurrentBoat())

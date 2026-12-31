@@ -153,7 +153,8 @@ namespace ShipBuilder
 
         public void Update()
         {
-            if (Ship.GetComponent<Rig>() != rig) // the yard cancelled the order
+            // The yard cancelled the order. A rig that is gone equals none at all, so ask for that too.
+            if (Ship.GetComponent<Rig>() != rig || !rig && Work != null)
             {
                 touched = false;
                 KeepUnfinished();

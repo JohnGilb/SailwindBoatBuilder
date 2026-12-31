@@ -15,6 +15,8 @@ namespace ShipBuilder
         public float Height;
         /// <summary>The size it comes in.</summary>
         public float Scale = 1f;
+        /// <summary>At that size.</summary>
+        public float Price;
 
         public bool Has(WinchSpec.List line)
         {
@@ -135,7 +137,7 @@ namespace ShipBuilder
                 Staysail = sail.category == SailCategory.staysail, Gaff = sail.category == SailCategory.gaff,
                 Halyard = lines.reefController, Middle = lines.angleControllerMid,
                 Port = lines.angleControllerLeft, Starboard = lines.angleControllerRight,
-                Scale = sail.GetScaleY(), Height = sail.installHeight / sail.GetScaleY()
+                Scale = sail.GetScaleY(), Height = sail.installHeight / sail.GetScaleY(), Price = sail.GetSailPrice()
             };
         }
 

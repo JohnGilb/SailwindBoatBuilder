@@ -41,6 +41,19 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void SailsArePricedByTheirAreaWhereverTheyHang()
+        {
+            SailSpec Gaff(float scale) => new SailSpec { Prefab = Catalog.Gaff, ScaleY = scale, ScaleZ = scale };
+            ShipLayout none = Make.Layout(Make.Mast("a", 0f), Make.Mast("b", 4f)), one = Make.Layout(Make.Mast("a", 0f, Gaff(1f)), Make.Mast("b", 4f)),
+                other = Make.Layout(Make.Mast("a", 0f), Make.Mast("b", 4f, Gaff(1f))), two = Make.Layout(Make.Mast("a", 0f, Gaff(2f)), Make.Mast("b", 4f, Gaff(1f)));
+            Assert.AreEqual(300f, Total(none, one), 0.1f);
+            Assert.AreEqual(-150f, Total(one, none), 0.1f);
+            Assert.AreEqual(0f, Total(one, other), 0.1f);
+            Assert.AreEqual(1200f, Total(one, two), 0.1f); // the small one is the old one
+            Assert.AreEqual(0, Bill.For(none, one, new Catalog(), 100f, 150f, new[] { Catalog.Gaff }).Count); // ordered in the yard's own menu
+        }
+
+        [Test]
         public void NobodyEarnsByPuttingOnAndTakingOff()
         {
             ShipLayout bare = Make.Layout(), full = Rig();
