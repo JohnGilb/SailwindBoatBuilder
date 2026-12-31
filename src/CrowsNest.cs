@@ -65,29 +65,33 @@ namespace ShipBuilder
         }
 
         /// <summary>
-        /// Shipyard Expansion's nests that are on her now. Each has all of its ropes and ladders with it. Some options hold one for
+        /// Shipyard Expansion's nests and the Cagafuego's that are on her now. Each has all of its ropes and ladders with it. Some options hold one for
         /// each place of the mast, called like the option and a number.
         /// </summary>
         public static List<Transform> Loose(BoatRefs ship)
         {
-            const string named = "crowsnest";
-            const float lowest = 4f;
+            string[] names = { "crowsnest", "foremast crowsnest", "mainmast crowsnest", "bucket_ladder" };
             if (!ship.boatModel)
                 return new List<Transform>();
-            List<Transform> all = ship.boatModel.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith(named) && !t.Cast<Transform>().Any(c => c.name.StartsWith(t.name + "_"))
-                && ship.transform.InverseTransformPoint(t.position).y > lowest).ToList();
+            List<Transform> all = ship.boatModel.GetComponentsInChildren<Transform>().Where(t => names.Any(n => t.name.StartsWith(n)) && !t.Cast<Transform>().Any(c => c.name.StartsWith(t.name + "_"))
+                && t.GetComponentInChildren<MeshRenderer>()).ToList();
             return all.Where(t => !all.Any(o => o != t && t.IsChildOf(o))).ToList();
         }
 
         public static bool IsRound(BoatRefs ship, Mast mast, Transform nest)
         {
-            const float near = 0.6f;
-            Vector3 off = ship.transform.InverseTransformPoint(nest.position) - ship.transform.InverseTransformPoint(mast.transform.position);
+            const float near = 1.2f, lowest = 4f;
+            // Some have their pivot on the keel.
+            Vector3 at = ship.transform.InverseTransformPoint(nest.position);
+            if (at.y < lowest)
+                at = ship.transform.InverseTransformPoint(nest.GetComponentInChildren<MeshRenderer>().bounds.center);
+            Vector3 off = at - ship.transform.InverseTransformPoint(mast.transform.position);
             return new Vector2(off.x, off.z).magnitude < near;
         }
 
         /// <summary>The same in the copy that people walk on.</summary>
-        public static Transform Twin(BoatRefs ship, Transform nest) => !ship.walkCol ? null
+        public static Transform Twin(BoatRefs ship, Transform nest) =>
+            nest.GetComponent<BoatPartOption>() is BoatPartOption option && option && option.walkColObject ? option.walkColObject.transform : !ship.walkCol ? null
             : ship.walkCol.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == nest.name && (t.parent.name == nest.parent.name || t.parent.name.StartsWith("SE_cols")));
     }
 
