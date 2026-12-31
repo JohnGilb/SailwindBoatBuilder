@@ -120,13 +120,59 @@ namespace ShipBuilder
         {
             bool top = look.y < -0.9f;
             float heading = Heading(ship, top ? Vector3.forward : look), pitch = top ? Steepest : 0f;
+            // The order lies on the left, as far from the middle of the screen as it is on any.
+            float paper = Mathf.Max(0f, 0.5f - 0.47f / Camera.main.aspect);
             // How far the box reaches sideways, up and towards us in that view.
             float wide = top ? box.extents.x : Mathf.Abs(look.x) * box.extents.z + Mathf.Abs(look.z) * box.extents.x;
             float high = top ? box.extents.z : box.extents.y;
             float deep = top ? box.extents.y : Mathf.Abs(look.x) * box.extents.x + Mathf.Abs(look.z) * box.extents.z;
-            float distance = deep + Mathf.Max(high / (HalfHeight * AboveTheOrder), wide / (HalfHeight * Camera.main.aspect * free)) * 1.08f;
-            return At(ship.TransformPoint(box.center), heading, pitch, Mathf.Min(distance, Farthest), free, AboveTheOrder);
+            float distance = deep + Mathf.Max(high / (HalfHeight * AboveTheOrder), wide / (HalfHeight * Camera.main.aspect * (free - paper))) * 1.08f;
+            distance = Mathf.Min(distance, Farthest);
+            free += paper; // for the middle of what is free
+            Vector3 center = ship.TransformPoint(box.center);
+            if (top)
+                return At(center, heading, pitch, distance, free, AboveTheOrder);
+            // Straight on, unless houses stand in between: then a little higher or further round.
+            const float enough = 0.12f;
+            List<Vector3> points = Points(ship, box);
+            var ways = (from turn in new[] { 0f, 12f, -12f, 25f, -25f }
+                from down in new[] { 0f, 10f, 20f, 32f, 45f }
+                orderby Mathf.Abs(turn) + down
+                select At(center, heading + turn, down, distance, free, AboveTheOrder)).ToList();
+            Pose best = ways[0];
+            float least = float.MaxValue;
+            foreach (Pose way in ways)
+            {
+                float hidden = Hidden(ship, points, Eye(way));
+                if (hidden < least - 0.01f)
+                {
+                    least = hidden;
+                    best = way;
+                }
+                if (least <= enough)
+                    break;
+            }
+            return best;
         }
+
+        private static Vector3 Eye(Pose view) => view.Pivot + Quaternion.Euler(0f, view.Heading, 0f) * Quaternion.Euler(view.Pitch, 0f, 0f)
+            * new Vector3(0f, CloserYardCamera.Height(view.Distance), -view.Distance);
+
+        private static List<Vector3> Points(Transform ship, Bounds box) =>
+            (from x in new[] { -0.4f, 0.4f }
+                from y in new[] { 1.5f, box.max.y * 0.45f, box.max.y * 0.85f }
+                from z in new[] { -0.8f, -0.4f, 0f, 0.4f, 0.8f }
+                select ship.TransformPoint(new Vector3(box.center.x + box.extents.x * x, y, box.center.z + box.extents.z * z))).ToList();
+
+        /// <summary>The part of her that something else hides, from 0 to 1.</summary>
+        private static float Hidden(Transform ship, List<Vector3> points, Vector3 eye)
+        {
+            int behind = points.Count(point => Physics.RaycastNonAlloc(point, (eye - point).normalized, Hits, (eye - point).magnitude, ~0, QueryTriggerInteraction.Ignore) is int count
+                && Hits.Take(count).Any(h => !h.collider.transform.IsChildOf(ship)));
+            return (float)behind / points.Count;
+        }
+
+        private static readonly RaycastHit[] Hits = new RaycastHit[32];
 
         /// <summary>The part of the screen's height above the yard's own papers.</summary>
         private const float AboveTheOrder = 0.78f;
