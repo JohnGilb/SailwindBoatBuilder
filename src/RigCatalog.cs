@@ -83,7 +83,7 @@ namespace ShipBuilder
         /// <summary>The winches her builders gave one mast, for one kind of line. All of them, wherever they are.</summary>
         List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List line);
 
-        /// <summary>Her helms that can be moved and are on her now.</summary>
+        /// <summary>Her helms and pumps that can be moved and are on her now.</summary>
         List<FittingInfo> Fittings();
 
         /// <summary>That mast as it was when she came into the yard, or null.</summary>
@@ -100,6 +100,8 @@ namespace ShipBuilder
     public class FittingInfo
     {
         public string Key, Name;
+        /// <summary>One works it from any side. Else it is a helm, with its own side to stand at.</summary>
+        public bool Pump;
         /// <summary>The middle of its foot.</summary>
         public Vector3 Home;
         public Bounds Box;

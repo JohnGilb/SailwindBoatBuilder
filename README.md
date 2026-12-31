@@ -24,13 +24,19 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **Sails:** hang any sail the yard sells, and set its height, size and colour. Winches are fitted for you, unless you switch that off.
   A bowsprit takes square sails; have it fitted in the yard's own menu first.
 - **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair.
+- **Shrouds:** masts over 8 m need them, and get them by themselves. Set how many and where, and whether they have rungs to climb.
+  If you don't want the rule, set `Require shrouds` to false in the mod's config.
+- **Deck:** move the ship's own helm and bilge pumps.
+- **Designs:** keep a rig in a file, put it on again later, or give it to someone with the same ship. What you leave unconfirmed is
+  kept there as "Unfinished". The files are in `BepInEx/config/ShipBuilder/designs`.
+- The buttons Port, Starboard, Bow, Stern, Top and Focus take the camera there; the same one again goes back.
 - Scroll to come right up to what the mouse is on. Hold the right button to move the view.
-- Whatever keeps the rig from being finished is outlined in red.
+- With the mouse on a mast or sail in a list, it is shown in green where it would go.
+- Whatever keeps the rig from being finished is outlined in red. Click a problem to go to it; many have a button that solves them.
 - The yard's **Confirm** keeps the rig. **Cancel**, or leaving, gives the ship back as she came in.
 
 It works on all the game's own ships. Some ships of other mods draw their masts as part of the hull (Swan's and the Harun
-al-Rashid), and those can't be rebuilt; the window says so. On the Starling, leave her own main
-mast where it is, and take off her lowest and highest stay before you change anything else.
+al-Rashid), and those can't be rebuilt; the window says so.
 
 Not there yet: a price for what you build.
 

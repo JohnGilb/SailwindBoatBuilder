@@ -88,7 +88,7 @@ namespace ShipBuilder
         public List<float> Surfaces(float x, float z) => Surfaces(x, z, null);
 
         public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
-            .Select(f => new FittingInfo { Key = f.Key, Name = f.Name, Home = f.Home, Box = f.Box }).ToList();
+            .Select(f => new FittingInfo { Key = f.Key, Name = f.Name, Home = f.Home, Box = f.Box, Pump = f.IsPump }).ToList();
 
         public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship));
 

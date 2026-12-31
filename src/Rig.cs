@@ -187,7 +187,7 @@ namespace ShipBuilder
             Hull.RigChanged();
         }
 
-        /// <summary>Puts each helm that can be moved where the layout says, or where it came.</summary>
+        /// <summary>Puts each helm and pump that can be moved where the layout says, or where it came.</summary>
         internal void StandFittings(ShipLayout layout)
         {
             foreach (DeckFitting fitting in DeckFitting.Of(refs))

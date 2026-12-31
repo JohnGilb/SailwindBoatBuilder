@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ShipBuilder
 {
     /// <summary>
-    /// A fitting of the ship's own that can stand elsewhere on deck: a helm. It isn't copied but moved, so it keeps its link
+    /// A fitting of the ship's own that can stand elsewhere on deck: a helm or a bilge pump. It isn't copied but moved, so it keeps its link
     /// to the rudder. The wheel sets its own angles in every frame, and the stand is often not its parent, so all that
     /// belongs together goes under a pivot, which is moved. The same with its shape in the copy that people walk on.
     /// </summary>
@@ -23,8 +23,12 @@ namespace ShipBuilder
             {
                 if (home == null)
                 {
-                    // Where one stands at it.
-                    float deck = new Hull(ship).FloorsWithout(hub.x, hub.z - 0.8f, this).Where(y => y < hub.y - 0.3f).DefaultIfEmpty(Box.min.y).Max();
+                    // Where one stands at it. A pump goes down through the deck, and may be close to a wall.
+                    var hull = new Hull(ship);
+                    Vector2[] sides = IsPump ? new[] { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(-0.6f, 0f), new Vector2(0.6f, 0f) } : new[] { new Vector2(0f, -0.8f) };
+                    List<float> decks = sides.Select(s => hull.FloorsWithout(hub.x + s.x, hub.z + s.y, this).Where(y => y < hub.y - 0.3f).ToList())
+                        .Where(f => f.Count > 0).Select(f => f.Max()).OrderBy(y => y).ToList();
+                    float deck = decks.Count > 0 ? decks[decks.Count / 2] : Box.min.y;
                     home = new Vector3(hub.x, deck, hub.z);
                 }
                 return home.Value;
@@ -52,8 +56,16 @@ namespace ShipBuilder
 
         public bool IsMoved => pivot;
 
-        /// <summary>It is on her now. Some helms are parts one orders.</summary>
-        public bool IsFitted => Parts.Any(p => p && p.gameObject.activeSelf && p.GetComponentsInChildren<GPButtonSteeringWheel>(true).Any(w => IsOn(w.transform)));
+        /// <summary>It is on her now. Some helms and pumps are parts one orders.</summary>
+        public bool IsFitted => Parts.Any(p => p && p.gameObject.activeSelf && Handles(p).Any(h => IsOn(h.transform)));
+
+        public bool IsPump { get; private set; }
+
+        /// <summary>What one takes hold of.</summary>
+        private IEnumerable<Component> Handles(Transform part) => HandlesOf(part, IsPump);
+
+        private static IEnumerable<Component> HandlesOf(Transform part, bool pump) => pump
+            ? part.GetComponentsInChildren<BilgePump>(true).Cast<Component>() : part.GetComponentsInChildren<GPButtonSteeringWheel>(true);
 
         private bool IsOn(Transform part)
         {
@@ -87,9 +99,22 @@ namespace ShipBuilder
             { 90, new[] { new[] { "steering_wheel", "structure/steering_wheel_holder" } } }
         };
 
+        /// <summary>Their pumps, each one part with everything on it.</summary>
+        private static readonly Dictionary<int, string[]> KnownPumps = new Dictionary<int, string[]>
+        {
+            { 10, new string[0] },
+            { 20, new[] { "bilge pumps/bilge_pump_A" } },
+            { 30, new[] { "bilge pumps (1)/bilge_pump_A" } },
+            { 40, new string[0] },
+            { 50, new[] { "bilge pumps (stern/bilge_pump_M", "bilge pumps (midship/bilge_pump_M" } },
+            { 70, new[] { "bilge pumps/bilge_pump_E2_001" } },
+            { 80, new[] { "bilge pumps (1)/bilge_pump_E" } },
+            { 90, new string[0] }
+        };
+
         private static readonly ConditionalWeakTable<BoatRefs, List<DeckFitting>> Found = new ConditionalWeakTable<BoatRefs, List<DeckFitting>>();
 
-        /// <summary>All helms of hers that can be moved, fitted or not. Looked for once, while they stand where they came.</summary>
+        /// <summary>All helms and pumps of hers that can be moved, fitted or not. Looked for once, while they stand where they came.</summary>
         public static List<DeckFitting> Of(BoatRefs ship)
         {
             if (!Found.TryGetValue(ship, out List<DeckFitting> found))
@@ -109,23 +134,40 @@ namespace ShipBuilder
                 {
                     Transform[] there = parts.Select(model.Find).Where(p => p).ToArray();
                     if (there.Any(p => p.GetComponentInChildren<GPButtonSteeringWheel>(true)))
-                        found.Add(new DeckFitting(ship, parts[0], there));
+                        found.Add(new DeckFitting(ship, parts[0], there, false));
                 }
             }
             else
-                // On other ships only if the wheel is part of its stand. Else there is no telling what belongs to it.
-                foreach (GPButtonSteeringWheel wheel in model.GetComponentsInChildren<GPButtonSteeringWheel>(true).Where(w => w.attachedRudder))
+                Stands(false);
+            if (KnownPumps.TryGetValue(ship.GetComponent<SaveableObject>().sceneIndex, out string[] pumps))
+                foreach (Transform pump in pumps.Select(model.Find).Where(p => p && HandlesOf(p, true).Any()))
+                    found.Add(new DeckFitting(ship, PathOf(pump, model), new[] { pump }, true));
+            else
+                Stands(true);
+            NameThem(found.Where(f => !f.IsPump).ToList(), "Helm");
+            NameThem(found.Where(f => f.IsPump).ToList(), "Bilge pump");
+            return found;
+
+            // On other ships only if the handle is part of its stand. Else there is no telling what belongs to it.
+            void Stands(bool pump)
+            {
+                foreach (Component handle in HandlesOf(model, pump).Where(h => !(h is GPButtonSteeringWheel wheel) || wheel.attachedRudder))
                 {
-                    Transform stand = wheel.transform.parent;
+                    Transform stand = handle.transform.parent;
                     if (stand == model || !stand.GetComponent<MeshFilter>() || found.Any(f => f.Parts.Contains(stand)))
                         continue;
-                    var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand });
+                    var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand }, pump);
                     if (fitting.Box.size.magnitude < LargestStand)
                         found.Add(fitting);
                 }
-            for (int i = 0; i < found.Count; i++)
-                found[i].Name = found.Count == 1 ? "Helm" : found[i].hub.z >= found.Max(f => f.hub.z) ? "Helm, forward" : "Helm, aft";
-            return found;
+            }
+        }
+
+        private static void NameThem(List<DeckFitting> alike, string name)
+        {
+            for (int i = 0; i < alike.Count; i++)
+                alike[i].Name = alike.Count == 1 ? name : alike.Count > 2 ? $"{name} {i + 1}"
+                    : name + (alike[i].hub.z >= alike.Max(f => f.hub.z) ? ", forward" : ", aft");
         }
 
         /// <summary>Not counting the marks that Outlines puts on what is in conflict, which may be anywhere.</summary>
@@ -136,8 +178,9 @@ namespace ShipBuilder
 
         private static string PathOf(Transform part, Transform root) => part == root ? "" : (part.parent == root ? "" : PathOf(part.parent, root) + "/") + part.name;
 
-        private DeckFitting(BoatRefs ship, string key, Transform[] parts)
+        private DeckFitting(BoatRefs ship, string key, Transform[] parts, bool pump)
         {
+            IsPump = pump;
             this.ship = ship;
             Key = key;
             Parts.AddRange(parts);
@@ -146,7 +189,7 @@ namespace ShipBuilder
             foreach (MeshFilter mesh in parts.SelectMany(ShapesOf))
             {
                 Bounds shape = mesh.sharedMesh.bounds;
-                if (mesh.GetComponent<GPButtonSteeringWheel>())
+                if (HandlesOf(mesh.transform, pump).Any(h => h.transform == mesh.transform))
                     hubs.Add(ship.transform.InverseTransformPoint(mesh.transform.position));
                 for (int corner = 0; corner < 8; corner++)
                 {

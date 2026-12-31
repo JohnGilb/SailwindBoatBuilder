@@ -60,7 +60,7 @@ namespace ShipBuilder
             .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).ToArray());
     }
 
-    /// <summary>A helm of the ship's own that was moved.</summary>
+    /// <summary>A helm or pump of the ship's own that was moved.</summary>
     public class FittingSpec
     {
         /// <summary>Which one: the path of its first part below the ship's model.</summary>

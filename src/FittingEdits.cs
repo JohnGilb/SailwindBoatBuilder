@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace ShipBuilder
 {
-    /// <summary>Moving a helm about the deck. In the ship's frame.</summary>
+    /// <summary>Moving a helm or a pump about the deck. In the ship's frame.</summary>
     public static class FittingEdits
     {
         private const float Around = 0.1f; // what is this close to it is mounted on it
@@ -53,13 +53,27 @@ namespace ShipBuilder
             return floors.Count == 0 ? (Vector3?)null : new Vector3(x, floors.OrderBy(y => Mathf.Abs(y - at.y)).First(), z);
         }
 
-        /// <summary>One steers from behind the wheel, looking over it.</summary>
+        /// <summary>Another fitting that it stands in, or null.</summary>
+        internal static FittingInfo InTheWay(ShipLayout layout, FittingSpec spec, FittingInfo info, IEnumerable<FittingInfo> all)
+        {
+            Vector2 Middle(FittingInfo of)
+            {
+                Vector3 at = At(layout, of) + StayMath.Turned(new Vector3(0f, Turn(layout, of), 0f), of.Box.center - of.Home);
+                return new Vector2(at.x, at.z);
+            }
+            float Reach(FittingInfo of) => Mathf.Min(of.Box.extents.x, of.Box.extents.z);
+            return all.FirstOrDefault(o => o.Key != info.Key && Mathf.Abs(At(layout, o).y - spec.At.y) < 1f
+                && (Middle(o) - Middle(info)).magnitude < Reach(o) + Reach(info));
+        }
+
+        /// <summary>One steers from behind the wheel, looking over it. A pump can be worked from any side.</summary>
         internal static bool RoomToStand(FittingSpec spec, FittingInfo info, IHull hull)
         {
             const float step = 0.6f, headroom = 1.6f;
-            return new[] { 0.7f, 0.9f, 1.15f }.Any(back =>
+            Vector3[] sides = info.Pump ? new[] { Vector3.back, Vector3.forward, Vector3.left, Vector3.right } : new[] { Vector3.back };
+            return sides.SelectMany(s => new[] { s * 0.7f, s * 0.9f, s * 1.15f }).Any(away =>
             {
-                Vector3 stand = spec.At + StayMath.Turned(new Vector3(0f, spec.Turn, 0f), Vector3.back * back);
+                Vector3 stand = spec.At + StayMath.Turned(new Vector3(0f, spec.Turn, 0f), away);
                 List<float> floors = hull.Floors(stand.x, stand.z);
                 return floors.Any(y => Mathf.Abs(y - spec.At.y) < step && !floors.Any(o => o > y + 0.5f && o < y + headroom));
             });

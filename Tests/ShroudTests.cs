@@ -170,6 +170,27 @@ namespace ShipBuilder.Tests
             Assert.AreEqual(0, layout.Fittings.Count); // as she came
         }
 
+        private static readonly FittingInfo Pump = new FittingInfo
+            { Key = "pump", Name = "Bilge pump", Pump = true, Home = new Vector3(1f, 1f, 5f), Box = new Bounds(new Vector3(1f, 1.2f, 5f), new Vector3(0.5f, 1.6f, 0.5f)) };
+
+        [Test]
+        public void TwoDontStandInEachOther()
+        {
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, Pump, new Vector3(0.3f, 1f, -3f), 0f);
+            Assert.AreEqual("wheel", FittingEdits.InTheWay(layout, layout.Fittings[0], Pump, new[] { Pump, Helm })?.Key);
+            FittingEdits.Place(layout, Pump, new Vector3(1f, 1f, -3f), 0f);
+            Assert.IsNull(FittingEdits.InTheWay(layout, layout.Fittings[0], Pump, new[] { Pump, Helm }));
+        }
+
+        [Test]
+        public void APumpIsWorkedFromAnySideAndAHelmFromBehind()
+        {
+            var aft = new FittingSpec { At = new Vector3(0f, 1f, 9.5f), Turn = 180f }; // the deck ends at 10 m
+            Assert.IsTrue(FittingEdits.RoomToStand(aft, Pump, Deck));
+            Assert.IsFalse(FittingEdits.RoomToStand(aft, Helm, Deck));
+        }
+
         [Test]
         public void ItStaysOnItsOwnDeck()
         {

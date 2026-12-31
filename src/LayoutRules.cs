@@ -43,7 +43,7 @@ namespace ShipBuilder
         /// <summary>How far above or below a surface a mast's foot may be.</summary>
         internal const float FootReach = 0.5f;
 
-        /// <summary>The same for a helm.</summary>
+        /// <summary>The same for a helm or a pump.</summary>
         private const float FloorReach = 0.15f;
 
         /// <param name="hull">To check where masts stand, or null.</param>
@@ -184,7 +184,9 @@ namespace ShipBuilder
                     else if (!floors.Any(y => Mathf.Abs(y - spec.At.y) <= FloorReach))
                         Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? "stands in the air" : "is below everything");
                     else if (!FittingEdits.RoomToStand(spec, info, hull))
-                        Wrong(true, Fault.Other, "has no room behind it to stand at");
+                        Wrong(true, Fault.Other, info.Pump ? "has no room to stand at it" : "has no room behind it to stand at");
+                    if (FittingEdits.InTheWay(layout, spec, info, fittings) is FittingInfo other)
+                        Wrong(true, Fault.Other, "stands in the " + other.Name.ToLowerInvariant());
                     foreach (MastSpec mast in layout.Masts)
                         if (catalog.Mast(mast.Template) is MastInfo stock && FittingEdits.Hits(spec, info, mast, stock))
                             found.Add(new Problem { Error = true, Fitting = spec, Text = info.Name + " stands in", Other = mast });
