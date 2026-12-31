@@ -45,11 +45,50 @@ namespace ShipBuilder
                         Object.DestroyImmediate(part);
             foreach (Renderer looks in copy.GetComponentsInChildren<Renderer>(true))
             {
-                looks.sharedMaterials = new[] { Behind, InSight };
+                looks.sharedMaterials = Good;
                 looks.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 looks.receiveShadows = false;
                 looks.gameObject.layer = 0;
             }
+        }
+
+        /// <summary>A shape of a winch, at its size and as its mount has it. Not switched on yet.</summary>
+        public static GameObject Of(GPButtonRopeWinch winch)
+        {
+            var holder = new GameObject("winch shape");
+            holder.SetActive(false);
+            GameObject copy = Object.Instantiate(winch.gameObject, holder.transform);
+            copy.transform.localPosition = Vector3.zero;
+            copy.transform.localRotation = Rig.WinchTilt;
+            copy.transform.localScale = winch.transform.lossyScale;
+            Paint(copy);
+            return holder;
+        }
+
+        /// <summary>Green, or red for a place that won't do.</summary>
+        public static void Dye(GameObject shape, bool good)
+        {
+            Material[] dye = good ? Good : Bad;
+            foreach (Renderer looks in shape.GetComponentsInChildren<Renderer>(true))
+                if (looks.sharedMaterial != dye[0])
+                    looks.sharedMaterials = dye;
+        }
+
+        private static Material[] Good => new[] { Behind, InSight };
+
+        private static Material[] Bad => new[]
+        {
+            redBehind ? redBehind : redBehind = Red(0.12f, UnityEngine.Rendering.CompareFunction.Greater),
+            redInSight ? redInSight : redInSight = Red(0.4f, UnityEngine.Rendering.CompareFunction.LessEqual)
+        };
+
+        private static Material redInSight, redBehind;
+
+        private static Material Red(float alpha, UnityEngine.Rendering.CompareFunction where)
+        {
+            Material red = Green(alpha, where);
+            red.color = new Color(0.95f, 0.25f, 0.2f, alpha);
+            return red;
         }
 
         private static Material InSight => inSight ? inSight : inSight = Green(0.4f, UnityEngine.Rendering.CompareFunction.LessEqual);

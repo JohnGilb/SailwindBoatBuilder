@@ -126,10 +126,22 @@ namespace ShipBuilder
         }
 
         /// <param name="normal">Which way the ship faces there: towards us.</param>
-        public Vector3? Hit(Vector3 from, Vector3 way, out Vector3 normal)
+        public Vector3? Hit(Vector3 from, Vector3 way, out Vector3 normal) => Hit(from, way, MastTwins(), out normal);
+
+        private HashSet<Transform> drawnTwins;
+
+        /// <summary>Masts that are drawn as part of her hull. They count as hull where we can't measure them.</summary>
+        private HashSet<Transform> DrawnTwins => drawnTwins ?? (drawnTwins = MastTwins(m => SparShape.Model(m.gameObject) || m.GetComponent<BuiltMast>()));
+
+        /// <summary>As Hit, but her masts that are part of the hull mesh are there too.</summary>
+        internal Vector3? HitDrawn(Vector3 from, Vector3 way, out Vector3 normal) => Hit(from, way, DrawnTwins, out normal);
+
+        /// <summary>Whether there is a collider of hers right here, masts that can be measured apart.</summary>
+        internal bool Touches(Vector3 point) => Physics.OverlapSphere(ToWalk(point), 0.2f).Any(c => IsShip(c, DrawnTwins));
+
+        private Vector3? Hit(Vector3 from, Vector3 way, HashSet<Transform> masts, out Vector3 normal)
         {
             Vector3 start = ToWalk(from), along = (ToWalk(from + way) - start).normalized;
-            HashSet<Transform> masts = MastTwins();
             RaycastHit[] hits = Physics.RaycastAll(start, along, 200f, ~0, QueryTriggerInteraction.Ignore).Where(h => IsShip(h.collider, masts))
                 .OrderBy(h => h.distance).ToArray();
             normal = Vector3.up;

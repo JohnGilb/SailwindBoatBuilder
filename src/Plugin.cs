@@ -39,6 +39,7 @@ namespace ShipBuilder
                 + "the game's own, and you get half back for what you take off. Off, all of that is free, and you get nothing back.");
             Bill.Charged = () => bill.Value;
             gameObject.AddComponent<EditorWindow>();
+            WinchHammer.Install(gameObject, Config);
             DebugKeys.Install(gameObject, Config);
         }
 

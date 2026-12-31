@@ -124,6 +124,53 @@ namespace ShipBuilder
             other.Sail.SetWinch(other.Line, b.At(a.Position, a.Angles));
         }
 
+        // ---- Without a yard ----
+
+        /// <summary>The winch right opposite another one. It stays the kind of winch it is.</summary>
+        public static WinchSpec Opposite(WinchSpec winch, WinchSpec other)
+        {
+            WinchSpec opposite = other.Mirror();
+            return winch.At(opposite.Position, opposite.Angles);
+        }
+
+        /// <summary>They are opposite each other, as well as one can see. How far each is turned doesn't matter: cranks turn.</summary>
+        public static bool AreMirrored(WinchSpec one, WinchSpec other)
+        {
+            const float place = 0.003f, facing = 0.99999f; // a quarter of a degree
+            WinchSpec opposite = other.Mirror();
+            return (one.Position - opposite.Position).magnitude < place
+                   && Vector3.Dot(StayMath.Turned(one.Angles, Vector3.forward), StayMath.Turned(opposite.Angles, Vector3.forward)) > facing;
+        }
+
+        /// <summary>What there is on a ship to mount a winch on, whether she has her stock rig or one of ours.</summary>
+        internal class Mounts
+        {
+            private readonly Hull hull;
+            private readonly IRigCatalog catalog = new GameCatalog();
+            private readonly ShipLayout layout;
+
+            public Mounts(BoatRefs ship)
+            {
+                hull = new Hull(ship);
+                var rig = ship.GetComponent<Rig>();
+                layout = rig ? rig.Layout : new ShipLayout
+                {
+                    Masts = ship.masts.Where(m => m && m.gameObject.activeInHierarchy && Rig.IsUpright(m) && SparShape.Model(m.gameObject))
+                        .Select(m => StockRig.Stand(ship.transform, m)).ToList()
+                };
+            }
+
+            /// <summary>Where a winch goes if one looks this way: flat against what is there. In the ship's frame; null if there is nothing.</summary>
+            public WinchSpec Pick(Vector3 from, Vector3 way, WinchSpec model)
+            {
+                Vector3? at = hull.HitDrawn(from, way, out Vector3 normal);
+                return WinchSpots.Pick(layout, catalog, from, way, at, normal, new WinchSpec[0], model, model.From, new WinchSpec[0], false);
+            }
+
+            public bool Hold(Vector3 point) => hull.Touches(point)
+                || layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && LayoutEdits.IsOn(m, stock, point));
+        }
+
         /// <summary>Someone standing on some deck can work it.</summary>
         public static bool InReach(IHull hull, Vector3 winch)
         {

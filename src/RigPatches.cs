@@ -124,21 +124,33 @@ namespace ShipBuilder
 
         /// <summary>First, so that Shipyard Expansion finds our sails when it gives them their angles and textures.</summary>
         [HarmonyPriority(Priority.First)]
-        private static void Postfix(SaveableBoatCustomization __instance, SaveBoatCustomizationData data) =>
-            Records.Apply(__instance.GetComponent<BoatRefs>(), data);
+        private static void Postfix(SaveableBoatCustomization __instance, SaveBoatCustomizationData data)
+        {
+            var ship = __instance.GetComponent<BoatRefs>();
+            MovedWinches.Apply(ship); // her own winches, so before a rig hides them
+            Records.Apply(ship, data);
+        }
     }
 
     /// <summary>The game hands over what mods saved only after the ships are loaded, so read ours here, before them.</summary>
     [HarmonyPatch(typeof(SaveLoadManager), "LoadNeeds")]
     internal static class ReadSave
     {
-        private static void Postfix(SaveContainer save) => Records.ReadSave(save);
+        private static void Postfix(SaveContainer save)
+        {
+            Records.ReadSave(save);
+            MovedWinches.ReadSave(save);
+        }
     }
 
     [HarmonyPatch(typeof(SaveLoadManager), nameof(SaveLoadManager.SaveModData))]
     internal static class WriteSave
     {
-        private static void Postfix() => Records.WriteSave();
+        private static void Postfix()
+        {
+            Records.WriteSave();
+            MovedWinches.WriteSave();
+        }
     }
 
     [HarmonyPatch(typeof(BoatMass), nameof(BoatMass.UpdateMass))]

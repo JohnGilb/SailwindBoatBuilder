@@ -68,6 +68,7 @@ namespace ShipBuilder
                 rig.Ship.GetComponent<Rig>().Stock = rig.Stock;
             }
             var editor = host.AddComponent<EditorWindow>();
+            WinchHammer.Install(host, plugin.Config); // winches moved on stock rigs are forgotten, but stay there until a load
             DebugKeys.Install(host, plugin.Config);
             RigReport.Install(host, plugin.Config);
             if (open)
