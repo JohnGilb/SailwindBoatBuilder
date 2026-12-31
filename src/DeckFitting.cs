@@ -25,6 +25,10 @@ namespace ShipBuilder
                 {
                     // Where one stands at it. A pump goes down through the deck, and may be close to a wall.
                     var hull = new Hull(ship);
+                    // Unless it stands on what is right below it, at a height one can work it from.
+                    const float reach = 1.5f;
+                    if (IsPump && hub.y - Box.min.y < reach && hull.FloorsWithout(hub.x, hub.z, this).Any(y => Mathf.Abs(y - Box.min.y) < 0.05f))
+                        return (home = new Vector3(hub.x, Box.min.y, hub.z)).Value;
                     Vector2[] sides = IsPump ? new[] { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(-0.6f, 0f), new Vector2(0.6f, 0f) } : new[] { new Vector2(0f, -0.8f) };
                     List<float> decks = sides.Select(s => hull.FloorsWithout(hub.x + s.x, hub.z + s.y, this).Where(y => y < hub.y - 0.3f).ToList())
                         .Where(f => f.Count > 0).Select(f => f.Max()).OrderBy(y => y).ToList();
@@ -263,10 +267,12 @@ namespace ShipBuilder
 
         private void Gather()
         {
-            pivot = NewPivot(ship.boatModel, ship.boatModel.position, ship.boatModel.rotation);
-            walkPivot = NewPivot(Rig.WalkedCopy(ship), ToWalk(ship.boatModel.position), WalkTurn * ship.boatModel.rotation);
+            // Below what it was in, if that is one thing: it may be a part that one orders, and goes when that is taken off.
+            Transform around = CommonParent(Parts, ship.boatModel);
+            pivot = NewPivot(around, around.position, around.rotation);
+            walkPivot = NewPivot(CommonParent(twins, Rig.WalkedCopy(ship)), ToWalk(pivot.position), WalkTurn * pivot.rotation);
             // Some mods take the first wheel they find, so the order stays.
-            int order = Parts.Where(p => p && p.parent == ship.boatModel).Select(p => p.GetSiblingIndex()).DefaultIfEmpty(ship.boatModel.childCount).Min();
+            int order = Parts.Where(p => p && p.parent == around).Select(p => p.GetSiblingIndex()).DefaultIfEmpty(around.childCount).Min();
             foreach (Transform part in Parts.Concat(twins).Where(p => p))
                 places.Add(new Place { Part = part, Parent = part.parent, Order = part.GetSiblingIndex(), Position = part.localPosition, Rotation = part.localRotation, Scale = part.localScale });
             foreach (Transform part in Parts.Where(p => p))
@@ -274,6 +280,16 @@ namespace ShipBuilder
             foreach (Transform twin in twins.Where(t => t))
                 twin.SetParent(walkPivot, true);
             pivot.SetSiblingIndex(order);
+        }
+
+        /// <summary>What all of them are in, or else this. Not one that is stretched, as what turns in it would be bent.</summary>
+        private static Transform CommonParent(List<Transform> parts, Transform otherwise)
+        {
+            List<Transform> parents = parts.Where(p => p).Select(p => p.parent).Distinct().ToList();
+            if (parents.Count != 1 || !parents[0])
+                return otherwise;
+            Vector3 scale = parents[0].lossyScale;
+            return Mathf.Abs(scale.x - scale.y) < 0.001f && Mathf.Abs(scale.x - scale.z) < 0.001f ? parents[0] : otherwise;
         }
 
         private static Transform NewPivot(Transform parent, Vector3 position, Quaternion rotation)

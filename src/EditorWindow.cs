@@ -137,6 +137,7 @@ namespace ShipBuilder
                 outlines.Show(Session.Ship, Session.Conflicts());
                 yardErrors = Session.SailErrors(NameOf).ToList();
                 fittings = Session.Fittings();
+                toOrder = Session.FittingsToOrder();
                 if (fittings.Count == 0 && tab == Tab.Deck)
                     tab = Tab.Masts;
             }
@@ -1319,6 +1320,7 @@ namespace ShipBuilder
         // ---- Deck ----
 
         private List<FittingInfo> fittings = new List<FittingInfo>();
+        private List<string> toOrder = new List<string>();
         private string fittingKey;
 
         private void Deck()
@@ -1327,6 +1329,8 @@ namespace ShipBuilder
             foreach (FittingInfo each in fittings)
                 if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}", GUI.skin.button))
                     fittingKey = each.Key;
+            if (toOrder.Count > 0)
+                GUILayout.Label($"She can also have: {string.Join(", ", toOrder.ToArray()).ToLower()}. Order that on the yard's own page of parts, then place it here.", wrapped);
             FittingInfo fitting = fittings.FirstOrDefault(f => f.Key == fittingKey);
             if (fitting == null)
                 return;
