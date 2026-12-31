@@ -32,10 +32,16 @@ namespace ShipBuilder
         /// <param name="moving">The price of moving a helm or a pump on her.</param>
         /// <param name="onTheYardsBill">Prefabs of sails that were ordered in the yard's own menu.</param>
         /// <param name="nameOf">The name of the fitting with this key, or null if she doesn't have it. Some are parts one orders.</param>
+        /// <param name="sailsOnly">For a ship on her stock masts, which are on the yard's own bill.</param>
         public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving, IEnumerable<int> onTheYardsBill = null,
-            Func<string, string> nameOf = null)
+            Func<string, string> nameOf = null, bool sailsOnly = false)
         {
             var bill = new List<Item>();
+            if (sailsOnly)
+            {
+                Sails();
+                return bill;
+            }
             foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
             {
                 MastSpec old = pair.Key, mast = pair.Value;
@@ -148,7 +154,11 @@ namespace ShipBuilder
 
         // ---- In the yard ----
 
-        private static readonly ConditionalWeakTable<BoatRefs, ShipLayout> Stock = new ConditionalWeakTable<BoatRefs, ShipLayout>();
+        /// <summary>
+        /// Her stock rig when we first turned it into one of ours, by the yard's note of how she came in. That is a new one with every
+        /// visit and every confirmed order.
+        /// </summary>
+        private static readonly ConditionalWeakTable<SaveBoatCustomizationData, ShipLayout> Stock = new ConditionalWeakTable<SaveBoatCustomizationData, ShipLayout>();
 
         // What the yard owed for sails taken off her stock rig, before we began.
         private static List<ShipyardRefund> owed;
@@ -158,9 +168,9 @@ namespace ShipBuilder
         /// The yard's own menu pays for a sail of ours that is taken off, also for one that was never paid. On our rigs sails are on our
         /// bill, so only what was owed before stays.
         /// </summary>
-        internal static void DropRefunds(Shipyard yard, List<ShipyardRefund> refunds)
+        internal static void DropRefunds(Shipyard yard, SaveBoatCustomizationData original, List<ShipyardRefund> refunds)
         {
-            if (!yard.GetCurrentBoat() || !yard.GetCurrentBoat().GetComponent<Rig>())
+            if (!yard.GetCurrentBoat() || !yard.GetCurrentBoat().GetComponent<Rig>() && Came(original) == null)
                 return;
             int kept = refunds == owed ? owedCount : 0;
             if (refunds.Count > kept)
@@ -170,25 +180,32 @@ namespace ShipBuilder
         /// <summary>Her stock rig is about to become one of ours. That is what she came with, unless she had one of ours before.</summary>
         internal static void NoteStock(BoatRefs ship, ShipLayout layout)
         {
-            if (GameState.currentShipyard)
-            {
-                owed = GameState.currentShipyard.GetCurrentRefunds();
-                owedCount = owed.Count;
-            }
-            Stock.Remove(ship);
-            Stock.Add(ship, ShipLayout.FromJson(layout.ToJson())); // the rig goes on changing its own
+            Shipyard yard = GameState.currentShipyard;
+            if (!yard || yard.GetCurrentBoat() != ship.gameObject)
+                return;
+            var original = Traverse.Create(yard).Field("originalData").GetValue<SaveBoatCustomizationData>();
+            if (original == null || Came(original) != null)
+                return; // she went back to stock masts and starts again. What she came with stays the same.
+            owed = yard.GetCurrentRefunds();
+            owedCount = owed.Count;
+            Stock.Add(original, ShipLayout.FromJson(layout.ToJson())); // the rig goes on changing its own
         }
+
+        private static ShipLayout Came(SaveBoatCustomizationData original) => original == null ? null
+            : Records.LayoutOf(original) ?? (Stock.TryGetValue(original, out ShipLayout stock) ? stock : null);
 
         internal static List<Item> For(Shipyard yard, SaveBoatCustomizationData original)
         {
             BoatRefs ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
             var rig = ship.GetComponent<Rig>();
-            ShipLayout came = Records.LayoutOf(original);
-            if (came == null && (!rig || !Stock.TryGetValue(ship, out came)))
+            ShipLayout came = Came(original);
+            if (came == null)
                 return new List<Item>();
+            // One who sold masts, on an earlier order, buys them back.
+            bool backToStock = !rig && Records.LayoutOf(original) == null;
             return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee(),
                 ship.masts.Where(m => m && m.sails != null).SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()).Where(s => !s.IsInstalled()).Select(s => s.prefabIndex),
-                key => DeckFitting.Of(ship).Where(f => f.Key == key && f.IsFitted).Select(f => DeckFitting.NameOf(ship, f)).FirstOrDefault());
+                key => DeckFitting.Of(ship).Where(f => f.Key == key && f.IsFitted).Select(f => DeckFitting.NameOf(ship, f)).FirstOrDefault(), backToStock);
         }
 
         /// <summary>By her stock stays, as a large ship's cost more.</summary>
@@ -205,10 +222,10 @@ namespace ShipBuilder
     [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.UpdateOrder), typeof(bool))]
     internal static class AddOurBill
     {
-        private static void Prefix(Shipyard __instance, List<ShipyardRefund> ___currentRefunds)
+        private static void Prefix(Shipyard __instance, SaveBoatCustomizationData ___originalData, List<ShipyardRefund> ___currentRefunds)
         {
             if (___currentRefunds != null)
-                Bill.DropRefunds(__instance, ___currentRefunds);
+                Bill.DropRefunds(__instance, ___originalData, ___currentRefunds);
         }
 
         private static void Postfix(Shipyard __instance, SaveBoatCustomizationData ___originalData, ref int ___currentOrderTotal)
