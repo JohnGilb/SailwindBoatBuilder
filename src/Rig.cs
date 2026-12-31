@@ -96,9 +96,13 @@ namespace ShipBuilder
         {
             BoatRefs ship = refs;
             var customization = ship.GetComponent<SaveableBoatCustomization>();
-            SaveBoatCustomizationData data = stock;
-            if (Layout.FromStock || data == null)
-                data = customization.GetData(); // also brings the layout up to date
+            SaveBoatCustomizationData data = customization.GetData(); // also brings the layout up to date
+            if (!Layout.FromStock && stock != null)
+            {
+                // Only the sails: her other parts and her paint may have been changed and paid for since.
+                data.sails.Clear();
+                data.sails.AddRange(stock.sails);
+            }
             if (Layout.FromStock)
                 data.sails.AddRange(Layout.Spars().SelectMany(m => m.Sails.Select(s => new SaveSailData
                 {
@@ -393,7 +397,7 @@ namespace ShipBuilder
             foreach (CapsuleCollider col in mast.mastCols)
                 col.isTrigger = true;
             mast.walkColMast = MakeWalkTwin(template, spec, top, facing);
-            Complete(mast, spec, part ? part.mass * spec.Scale * spec.Scale * spec.Scale : 0f,
+            Complete(mast, spec, (part ? part.mass * spec.Scale * spec.Scale * spec.Scale : 0f) + (spec.Nest?.Mass ?? 0f),
                 template.transform.InverseTransformPoint(template.mastReefAtt[0].position) * spec.Scale);
             if (spec.Shrouds != null)
             {
@@ -401,7 +405,26 @@ namespace ShipBuilder
                 ShroudBuilder.Build(refs, spec, made.transform, mast.walkColMast, to.TransformPoint(from.InverseTransformPoint(ship.position)),
                     to.rotation * Quaternion.Inverse(from.rotation) * ship.rotation, new GameCatalog(), meshes);
             }
+            if (spec.Nest != null)
+                NestBuilder.Build(spec.Nest, made.transform, mast.walkColMast, Feet(spec, mast.walkColMast));
             return mast;
+        }
+
+        /// <summary>Where one comes down from a mast's nest: just inboard of its shrouds, or at its foot.</summary>
+        private List<Transform> Feet(MastSpec spec, Transform twin)
+        {
+            const float inboard = 0.8f, above = 0.2f;
+            List<Vector3> places = new[] { spec.Shrouds?.Port, spec.Shrouds?.Starboard }.Where(f => f != null && f.Count > 0)
+                .Select(f => new Vector3(Mathf.MoveTowards(f[0].x, 0f, inboard), f[0].y + above, f[0].z)).ToList();
+            if (places.Count == 0)
+                places.Add(spec.Foot + new Vector3(0f, 0.5f, -inboard));
+            return places.Select(place =>
+            {
+                Transform made = new GameObject("below the nest") { layer = twin.gameObject.layer }.transform;
+                made.SetParent(twin, false);
+                made.position = reference.walkColMast.TransformPoint(reference.transform.InverseTransformPoint(refs.transform.TransformPoint(place)));
+                return made;
+            }).ToList();
         }
 
         /// <summary>Inactive until it is complete: Mast.Awake registers with the ship and reads the winches at once.</summary>

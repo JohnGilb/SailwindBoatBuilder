@@ -26,6 +26,7 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair.
 - **Shrouds:** masts over 8 m need them, and get them by themselves. Set how many and where, and whether they have rungs to climb.
   If you don't want the rule, set `Require shrouds` to false in the mod's config.
+- **Crow's nests** on any mast, at the height and size you like. Click one from the rungs to climb in, and from inside to get down.
 - **Deck:** move the ship's own helm and bilge pumps.
 - **Designs:** keep a rig in a file, put it on again later, or give it to someone with the same ship. What you leave unconfirmed is
   kept there as "Unfinished". The files are in `BepInEx/config/ShipBuilder/designs`.

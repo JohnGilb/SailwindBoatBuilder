@@ -20,6 +20,9 @@ namespace ShipBuilder
             Vector3 top = ShroudEdits.Top(mast, spec, catalog);
             float radius = (catalog.Mast(mast.Template)?.Radius ?? 0.1f) * mast.Scale;
             Material rope = Rope(ship);
+            // Up to where one can take hold of the nest.
+            float belowNest = mast.Nest == null ? float.MaxValue
+                : ShroudEdits.Top(mast, new ShroudSpec { Down = mast.Nest.Down }, catalog).y - 0.4f;
             var ropes = new Tubes();
             foreach (List<Vector3> feet in new[] { spec.Port, spec.Starboard }.Where(f => f != null && f.Count > 0))
             {
@@ -33,7 +36,7 @@ namespace ShipBuilder
                     ropes.Add(foot + up * 0.42f, foot + up * 0.58f, spec.Radius * 3f);
                 }
                 if (spec.Ratlines && feet.Count > 1)
-                    Ratlines(ship, head, feet, side, spar, walked, shipInWalk, turnInWalk, rope, spec.Radius, made);
+                    Ratlines(ship, head, feet, side, spar, walked, shipInWalk, turnInWalk, rope, spec.Radius, Mathf.Min(head.y, belowNest), made);
             }
             // A collar where they hold on to the mast.
             Vector3 along = StayMath.Turned(mast.Lean, Vector3.up);
@@ -41,13 +44,13 @@ namespace ShipBuilder
             Place(NewObject("shrouds", spar, ropes.Make("shrouds", made), rope), ship);
         }
 
-        private static void Ratlines(BoatRefs ship, Vector3 head, List<Vector3> feet, float side, Transform spar, Transform walked, Vector3 shipInWalk, Quaternion turnInWalk, Material rope, float thick, List<Mesh> made)
+        private static void Ratlines(BoatRefs ship, Vector3 head, List<Vector3> feet, float side, Transform spar, Transform walked, Vector3 shipInWalk, Quaternion turnInWalk, Material rope, float thick, float limit, List<Mesh> made)
         {
             Vector3 fore = feet.First(), aft = feet.Last();
             var rungs = new Tubes();
             float bottom = Mathf.Max(fore.y, aft.y) + FirstRung, highest = bottom;
             Vector3 At(Vector3 foot, float y) => Vector3.Lerp(foot, head, (y - foot.y) / (head.y - foot.y));
-            for (float y = bottom; y < head.y && (At(fore, y) - At(aft, y)).magnitude > Narrowest; y += RungsApart)
+            for (float y = bottom; y < limit && (At(fore, y) - At(aft, y)).magnitude > Narrowest; y += RungsApart)
             {
                 rungs.Add(At(fore, y), At(aft, y), Mathf.Max(0.012f, thick * 0.6f));
                 highest = y;

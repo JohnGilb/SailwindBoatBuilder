@@ -864,6 +864,7 @@ namespace ShipBuilder
                 GUILayout.EndHorizontal();
             }
             Shrouds(mast);
+            Nest(mast);
             if (GUILayout.Button("Take this mast off" + (mast.Sails.Count > 0 ? ", with its sails" : "")))
             {
                 LayoutEdits.Remove(Session.Work, mast);
@@ -919,6 +920,45 @@ namespace ShipBuilder
             {
                 mast.Shrouds = null;
                 Session.FitShrouds = false; // or they would be back at once
+                Session.Touch();
+            }
+        }
+
+        private bool nestFields;
+
+        private void Nest(MastSpec mast)
+        {
+            NestSpec nest = mast.Nest;
+            if (!(Session.Catalog.Mast(mast.Template) is MastInfo stock))
+                return;
+            if (nest == null)
+            {
+                if (!GUILayout.Button("Add a crow's nest"))
+                    return;
+                mast.Nest = NestSpec.For(mast, stock);
+                if (!mast.KeepFittings && mast.Shrouds == null)
+                    mast.Shrouds = ShroudEdits.For(Session.Work, mast, Session.Catalog, Session.Hull);
+                if (mast.Shrouds != null)
+                    mast.Shrouds.Ratlines = true; // or nobody gets up there
+                nestFields = true;
+                Session.Touch();
+                return;
+            }
+            if (GUILayout.Toggle(nestFields, "Crow's nest...", GUI.skin.button) != nestFields)
+                nestFields = !nestFields;
+            if (!nestFields)
+                return;
+            float size = nest.Size * 100f;
+            if (Number("Below the head", ref nest.Down, 0.5f, stock.Length * mast.Scale * LayoutRules.NestLowest, 0.1f, "m") | Number("Turn", ref nest.Turn, -180f, 180f, 15f, "°"))
+                Session.Touch();
+            if (Number("Size", ref size, NestSpec.Smallest * 100f, NestSpec.Largest * 100f, 5f, "%"))
+            {
+                nest.Size = size / 100f;
+                Session.Touch();
+            }
+            if (GUILayout.Button("Take off its crow's nest"))
+            {
+                mast.Nest = null;
                 Session.Touch();
             }
         }

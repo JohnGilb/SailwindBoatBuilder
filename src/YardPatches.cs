@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -11,12 +12,12 @@ namespace ShipBuilder
     internal static class HoldIllegalShips
     {
         /// <summary>The game says no by itself for several reasons, and marks the fee as paid when it doesn't.</summary>
-        private static void Postfix(bool __state, ref bool ___shipyardFeeAlreadyCharged)
+        private static void Finalizer(Exception __exception, bool __state, ref bool ___shipyardFeeAlreadyCharged)
         {
-            if (___shipyardFeeAlreadyCharged)
+            if (___shipyardFeeAlreadyCharged && __exception == null)
                 EditorWindow.AtWork?.Confirmed();
             else
-                ___shipyardFeeAlreadyCharged = __state;
+                ___shipyardFeeAlreadyCharged |= __state;
         }
 
         private static bool Prefix(Shipyard __instance, ref bool ___shipyardFeeAlreadyCharged, out bool __state)
@@ -37,6 +38,20 @@ namespace ShipBuilder
             if (errors.Count == 0)
                 return true;
             NotificationUi.instance.ShowNotification("Her rig isn't finished:\n" + errors[0].Whole + (errors.Count > 1 ? $"\nand {errors.Count - 1} more" : ""));
+            return false;
+        }
+    }
+
+    /// <summary>The yard's own menu can hang sails on stock masts only: on ours they would have no winches, and be gone after the visit.</summary>
+    [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.AddNewSail))]
+    internal static class SailsFromOurWindow
+    {
+        private static bool Prefix(Shipyard __instance)
+        {
+            Mast mast = __instance.sailInstaller.GetCurrentMast();
+            if (!mast || !mast.GetComponent<BuiltMast>())
+                return true;
+            NotificationUi.instance.ShowNotification("Add sails to this rig\nin the Ship Builder window.");
             return false;
         }
     }

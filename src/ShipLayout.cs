@@ -161,6 +161,8 @@ namespace ShipBuilder
         public bool KeepFittings;
         /// <summary>Shrouds made for it, if any.</summary>
         public ShroudSpec Shrouds;
+        /// <summary>One made for it, if any.</summary>
+        public NestSpec Nest;
     }
 
     /// <summary>The ropes that hold a mast up sideways, the same on both sides.</summary>

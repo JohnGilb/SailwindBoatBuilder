@@ -30,10 +30,9 @@ namespace ShipBuilder
 
         /// <param name="stayRate">The price of one metre of stay on this ship.</param>
         /// <param name="moving">The price of moving a helm or a pump on her.</param>
-        /// <param name="onTheYardsBill">Prefabs of sails that were ordered in the yard's own menu.</param>
         /// <param name="nameOf">The name of the fitting with this key, or null if she doesn't have it. Some are parts one orders.</param>
         /// <param name="sailsOnly">For a ship on her stock masts, which are on the yard's own bill.</param>
-        public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving, IEnumerable<int> onTheYardsBill = null,
+        public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving, 
             Func<string, string> nameOf = null, bool sailsOnly = false)
         {
             var bill = new List<Item>();
@@ -58,6 +57,14 @@ namespace ShipBuilder
                     Add("resize " + stock.Name, Difference(Price(mast) - Price(old)) + labour);
                 else if ((mast.Foot - old.Foot).magnitude > 0.01f || Vector3.Distance(mast.Lean, old.Lean) > 0.1f)
                     Add("move " + stock.Name, labour);
+            }
+            foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
+            {
+                NestSpec old = pair.Key?.Nest, nest = pair.Value?.Nest;
+                if (nest == null && old != null)
+                    Add("take off crow's nest", -old.Price * Refund);
+                else if (nest != null && (old == null || Mathf.Abs(old.Size - nest.Size) > 0.001f))
+                    Add("crow's nest", nest.Price + nest.Labour - (old?.Price ?? 0f) * Refund);
             }
             float Length(ShipLayout layout, StaySpec stay) => stay != null && StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower) ? (upper - lower).magnitude : 0f;
             foreach (KeyValuePair<StaySpec, StaySpec> pair in Pairs(came.Stays, now.Stays))
@@ -95,8 +102,6 @@ namespace ShipBuilder
                     return info.Price * size * size;
                 }
                 string Name(SailSpec sail) => catalog.Sail(sail.Prefab)?.Name;
-                foreach (int prefab in onTheYardsBill ?? new int[0])
-                    fresh.Remove(fresh.LastOrDefault(s => s.Prefab == prefab));
                 // Whichever mast they hang on now. Those of the same size first, so that the others are the ones that were changed.
                 foreach (SailSpec sail in fresh.OrderBy(s => old.Any(o => o.Prefab == s.Prefab && Mathf.Abs(Price(o) - Price(s)) < 0.5f) ? 0 : 1).ToList())
                 {
@@ -130,7 +135,7 @@ namespace ShipBuilder
             var fresh = new List<T>();
             foreach (T spar in now)
             {
-                T same = old.FirstOrDefault(o => o.Name == spar.Name && Alike(o, spar));
+                T same = old.FirstOrDefault(o => o.Name == spar.Name && (spar is StaySpec || Alike(o, spar))); // a moved stay may get a template or lose it
                 if (same == null)
                 {
                     fresh.Add(spar);
@@ -170,7 +175,7 @@ namespace ShipBuilder
         /// </summary>
         internal static void DropRefunds(Shipyard yard, SaveBoatCustomizationData original, List<ShipyardRefund> refunds)
         {
-            if (!yard.GetCurrentBoat() || !yard.GetCurrentBoat().GetComponent<Rig>() && Came(original) == null)
+            if (!yard.GetCurrentBoat() || !yard.GetCurrentBoat().GetComponent<Rig>() && (Came(original) == null || !Charged()))
                 return;
             int kept = refunds == owed ? owedCount : 0;
             if (refunds.Count > kept)
@@ -191,8 +196,52 @@ namespace ShipBuilder
             Stock.Add(original, ShipLayout.FromJson(layout.ToJson())); // the rig goes on changing its own
         }
 
-        private static ShipLayout Came(SaveBoatCustomizationData original) => original == null ? null
-            : Records.LayoutOf(original) ?? (Stock.TryGetValue(original, out ShipLayout stock) ? stock : null);
+        /// <summary>The rig she came in with, or null if that was a stock one which wasn't changed yet.</summary>
+        private static ShipLayout Came(SaveBoatCustomizationData original)
+        {
+            if (original == null)
+                return null;
+            if (!Stock.TryGetValue(original, out ShipLayout came) && (came = Records.LayoutOf(original)) != null)
+                Stock.Add(original, came); // the yard adds up its order many times a second while a sail is moved
+            return came;
+        }
+
+        private static SaveBoatCustomizationData catalogOf;
+        private static GameCatalog catalog;
+
+        /// <summary>One for each order: it measures every sail it is asked about.</summary>
+        private static GameCatalog Catalog(SaveBoatCustomizationData original)
+        {
+            if (catalog == null || catalogOf != original)
+                catalog = new GameCatalog();
+            catalogOf = original;
+            return catalog;
+        }
+
+        /// <summary>
+        /// What the yard asks for exchanging masts and stays that are hidden while a rig of ours is on. She doesn't get them, so she
+        /// doesn't pay. If she ever goes back to stock masts, our bill has them.
+        /// </summary>
+        internal static int ForHidden(Shipyard yard)
+        {
+            BoatRefs ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
+            var rig = ship.GetComponent<Rig>();
+            if (!rig)
+                return 0;
+            int[] ordered = yard.partsInstaller.GetCurrentOrder().orderedOptions;
+            List<BoatPart> parts = ship.GetComponent<BoatCustomParts>().availableParts;
+            int sum = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                BoatPart part = parts[i];
+                if (part.activeOption == ordered[i] || !part.partOptions.Any(o => o && o.GetComponent<Mast>() && rig.Hides(o.GetComponent<Mast>())))
+                    continue;
+                BoatPartOption old = part.partOptions[part.activeOption], next = part.partOptions[ordered[i]];
+                float price = old.basePrice == next.basePrice ? 0f : next.basePrice - old.basePrice * 0.25f; // as the yard has it
+                sum += Mathf.RoundToInt((price + old.installCost + next.installCost) * yard.GetCurrencyRate());
+            }
+            return sum;
+        }
 
         internal static List<Item> For(Shipyard yard, SaveBoatCustomizationData original)
         {
@@ -203,8 +252,9 @@ namespace ShipBuilder
                 return new List<Item>();
             // One who sold masts, on an earlier order, buys them back.
             bool backToStock = !rig && Records.LayoutOf(original) == null;
-            return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee(),
-                ship.masts.Where(m => m && m.sails != null).SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()).Where(s => !s.IsInstalled()).Select(s => s.prefabIndex),
+            // Sails from the yard's own menu, which can only hang on stock masts, are on its own bill until they are paid.
+            ShipLayout now = rig ? rig.Layout : StockRig.Capture(ship, true);
+            return For(came, now, Catalog(original), StayRate(ship), yard.GetShipyardFee(),
                 key => DeckFitting.Of(ship).Where(f => f.Key == key && f.IsFitted).Select(f => DeckFitting.NameOf(ship, f)).FirstOrDefault(), backToStock);
         }
 
@@ -233,8 +283,10 @@ namespace ShipBuilder
             if (!Bill.Charged() || !__instance.GetCurrentBoat())
                 return;
             List<Bill.Item> bill;
+            int hidden;
             try
             {
+                hidden = Bill.ForHidden(__instance);
                 bill = Bill.For(__instance, ___originalData);
             }
             catch (Exception e)
@@ -242,7 +294,7 @@ namespace ShipBuilder
                 Debug.LogWarning("[Ship Builder] can't price the rig: " + e.Message); // then it is free, rather than no order at all
                 return;
             }
-            if (bill.Count == 0)
+            if (bill.Count == 0 && hidden == 0)
                 return;
             ShipyardUIOrderText paper = ShipyardUI.instance.shipyardOrderText;
             paper.AddLine(" ");
@@ -251,6 +303,11 @@ namespace ShipBuilder
                 int price = Mathf.RoundToInt(item.Price * __instance.GetCurrencyRate());
                 ___currentOrderTotal += price;
                 paper.AddLine(price < 0 ? -price + " refund: " + item.Text : price + ": " + item.Text);
+            }
+            if (hidden != 0)
+            {
+                ___currentOrderTotal -= hidden;
+                paper.AddLine((hidden > 0 ? hidden + " off" : -hidden + " more") + ": stock masts aren't fitted now");
             }
             string currency = PlayerGold.GetCurrencyName(__instance.region);
             paper.SetTotalLine(___currentOrderTotal < 0 ? $"TOTAL: {-___currentOrderTotal} {currency} refund" : $"TOTAL: {___currentOrderTotal} {currency}");

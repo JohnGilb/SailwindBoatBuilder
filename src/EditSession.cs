@@ -88,6 +88,7 @@ namespace ShipBuilder
 
         public void GiveBackStock() => Try("give back the stock rig", () =>
         {
+            KeepUnfinished();
             rig.Remove();
             Look();
             Yard.UpdateOrder();
@@ -101,6 +102,8 @@ namespace ShipBuilder
 
         public void SaveDesign(string name) => Try("save the design", () =>
         {
+            if (string.Equals(Designs.Clean(name), Designs.Unfinished, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("that name is for what you leave unconfirmed");
             Designs.Save(DesignFolder, name, shown);
             RigReport.Note("design saved: " + name);
         });
@@ -279,6 +282,7 @@ namespace ShipBuilder
         {
             rig = Ship.GetComponent<Rig>();
             shown = null;
+            unconfirmed = false;
             Work = null;
             undo.Clear();
             redo.Clear();

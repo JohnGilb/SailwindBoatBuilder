@@ -46,6 +46,9 @@ namespace ShipBuilder
         /// <summary>The same for a helm or a pump.</summary>
         private const float FloorReach = 0.15f;
 
+        /// <summary>How far down a nest may be, as a part of the mast.</summary>
+        internal const float NestLowest = 0.6f;
+
         /// <param name="hull">To check where masts stand, or null.</param>
         public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull = null)
         {
@@ -80,6 +83,10 @@ namespace ShipBuilder
                 }
                 if (hull != null && mast.Shrouds != null && (mast.Shrouds.Port.Count == 0 || mast.Shrouds.Starboard.Count == 0))
                     Error(mast, "its shrouds find no rail to be made fast to");
+                if (mast.Nest != null && stock != null && mast.Nest.Down > stock.Length * mast.Scale * NestLowest)
+                    Error(mast, "its crow's nest is too low");
+                if (mast.Nest != null && mast.Shrouds?.Ratlines != true)
+                    Advice(Fault.Other, mast, "its crow's nest has no rungs to climb up by");
                 if (stock != null)
                     CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
             }

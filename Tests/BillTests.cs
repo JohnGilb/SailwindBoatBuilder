@@ -50,7 +50,25 @@ namespace ShipBuilder.Tests
             Assert.AreEqual(-150f, Total(one, none), 0.1f);
             Assert.AreEqual(0f, Total(one, other), 0.1f);
             Assert.AreEqual(1200f, Total(one, two), 0.1f); // the small one is the old one
-            Assert.AreEqual(0, Bill.For(none, one, new Catalog(), 100f, 150f, new[] { Catalog.Gaff }).Count); // ordered in the yard's own menu
+        }
+
+        [Test]
+        public void ACrowsNestIsPricedByItsSize()
+        {
+            ShipLayout without = Make.Layout(Make.Mast("a", 0f)), with = Make.Layout(Make.Mast("a", 0f));
+            with.Masts[0].Nest = new NestSpec();
+            Assert.AreEqual(4000f, Total(without, with), 0.1f);
+            Assert.AreEqual(-1000f, Total(with, without), 0.1f);
+            Assert.AreEqual(1000f, ShipLayout.FromJson(with.ToJson()).Masts[0].Nest.Price / 2f, 0.1f);
+        }
+
+        [Test]
+        public void AStayThatGetsATemplateIsStillTheSame()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            StaySpec stay = Make.Stay(mast), same = Make.Stay(mast);
+            same.Template = new MastRef { Name = "forestay" };
+            Assert.AreEqual(0f, Total(Make.Layout(mast, stay), Make.Layout(mast, same)), 0.1f);
         }
 
         [Test]

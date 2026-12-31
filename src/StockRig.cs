@@ -15,7 +15,8 @@ namespace ShipBuilder
 
         private static bool HasMesh(Mast mast) => mast.GetComponent<MeshFilter>() && mast.GetComponent<MeshFilter>().sharedMesh;
 
-        public static ShipLayout Capture(BoatRefs ship)
+        /// <param name="paid">Leave out sails that have just been ordered.</param>
+        public static ShipLayout Capture(BoatRefs ship, bool paid = false)
         {
             string obstacle = Obstacle(ship);
             if (obstacle != null)
@@ -26,6 +27,13 @@ namespace ShipBuilder
             foreach (Mast stay in ship.masts.Where(m => m && m.gameObject.activeSelf && m.onlyStaysails))
                 layout.Stays.Add(CaptureStay(ship.transform, stay, layout));
             layout.Bowsprits.AddRange(Bowsprits(ship).Select(b => CaptureBowsprit(ship, b)));
+            if (paid)
+                foreach (SparSpec spar in layout.Spars())
+                {
+                    GameObject[] sails = spar.Template.Find().sails.ToArray();
+                    if (sails.Length == spar.Sails.Count) // they are in the same order
+                        spar.Sails = spar.Sails.Where((s, i) => sails[i].GetComponent<Sail>().IsInstalled()).ToList();
+                }
             return layout;
         }
 

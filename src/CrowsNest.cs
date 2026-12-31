@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace ShipBuilder
+{
+    /// <summary>A crow's nest round a mast.</summary>
+    public class NestSpec
+    {
+        /// <summary>From the masthead down to its underside, in metres.</summary>
+        public float Down = 3.6f;
+        /// <summary>1 is the brig's, for a mast of 40 cm radius.</summary>
+        public float Size = 1f;
+        public float Turn;
+
+        public const float Smallest = 0.6f, Largest = 1.2f;
+
+        // Those of the game's nests, large and small, go with the cube of their size.
+        private const float PriceOfOne = 2000f, LabourOfOne = 2000f, MassOfOne = 160f;
+        public float Price => PriceOfOne * Size * Size * Size;
+        public float Labour => LabourOfOne * Size * Size * Size;
+        public float Mass => MassOfOne * Size * Size * Size;
+
+        /// <summary>One that fits this mast.</summary>
+        public static NestSpec For(MastSpec mast, MastInfo stock)
+        {
+            const float radiusOfOne = 0.4f;
+            float size = Mathf.Clamp(Mathf.Round((stock?.Radius ?? 0.2f) * mast.Scale / radiusOfOne * 20f) / 20f, Smallest, Largest);
+            return new NestSpec { Size = size, Down = 3.6f * size };
+        }
+    }
+
+    /// <summary>
+    /// The nest on the ship: the brig's, as it is all in one piece, with neither ropes nor a ladder that would only fit her.
+    /// </summary>
+    internal static class NestBuilder
+    {
+        private const int Brig = 50;
+        private const string Place = "structure_container/mast_Back_0/crows_nest_back0";
+        /// <summary>Its underside in the brig's mesh, below her masthead.</summary>
+        private const float Underside = 3.6f;
+
+        private static Transform stock;
+
+        private static Transform Stock()
+        {
+            if (!stock)
+                stock = Resources.FindObjectsOfTypeAll<SaveableObject>().Where(s => s && s.gameObject.scene.IsValid() && s.sceneIndex == Brig)
+                    .Select(s => s.GetComponent<BoatRefs>()).Where(r => r && r.boatModel).Select(r => r.boatModel.Find(Place)).FirstOrDefault(t => t);
+            return stock;
+        }
+
+        /// <param name="feet">Where one comes down on deck, in the scene's frame of the walked copy.</param>
+        public static void Build(NestSpec spec, Transform spar, Transform walked, List<Transform> feet)
+        {
+            if (!Stock())
+                return;
+            Transform seen = Holder(spec, spar, spar.gameObject.layer), solid = Holder(spec, walked, walked.gameObject.layer);
+            NestEntry entry = null;
+            foreach (MeshFilter part in Stock().GetComponentsInChildren<MeshFilter>(true).Where(p => p.sharedMesh))
+            {
+                Transform shown = Part(part.transform, seen);
+                shown.gameObject.AddComponent<MeshFilter>().sharedMesh = part.sharedMesh;
+                shown.gameObject.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
+                Part(part.transform, solid).gameObject.AddComponent<MeshCollider>().sharedMesh = part.sharedMesh;
+                if (entry)
+                    continue;
+                shown.gameObject.layer = 0;
+                var hit = shown.gameObject.AddComponent<MeshCollider>();
+                hit.convex = true;
+                hit.sharedMesh = part.sharedMesh;
+                hit.isTrigger = true;
+                entry = shown.gameObject.AddComponent<NestEntry>();
+                entry.Solid = solid;
+                entry.Size = spec.Size;
+                entry.Feet = feet;
+            }
+        }
+
+        private static Transform Holder(NestSpec spec, Transform mast, int layer)
+        {
+            Transform made = new GameObject("crows_nest") { layer = layer }.transform;
+            made.SetParent(mast, false);
+            made.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
+            made.localScale = Vector3.one * spec.Size;
+            made.localPosition = new Vector3(0f, 0f, Underside * spec.Size - spec.Down);
+            return made;
+        }
+
+        private static Transform Part(Transform stockPart, Transform holder)
+        {
+            Transform made = new GameObject(stockPart.name) { layer = holder.gameObject.layer }.transform;
+            made.SetParent(holder, false);
+            Transform mast = Stock().parent;
+            made.localPosition = mast.InverseTransformPoint(stockPart.position);
+            made.localRotation = Quaternion.Inverse(mast.rotation) * stockPart.rotation;
+            return made;
+        }
+    }
+
+    /// <summary>
+    /// A click on the nest from the rungs below brings one up into it, and one from inside down to the deck. The game does the same
+    /// where its ratlines end below a nest.
+    /// </summary>
+    public class NestEntry : GoPointerButton
+    {
+        internal Transform Solid;
+        internal float Size;
+        internal List<Transform> Feet;
+
+        private void Awake() => lookText = "crow's nest";
+
+        public override void OnActivate()
+        {
+            if (!Solid || GameState.currentBoat == null)
+                return;
+            Transform player = Refs.ovrController.transform;
+            float half = Refs.charController.height * 0.5f + 0.05f;
+            if (!(Floor(player.position) is Vector3 floor))
+                return;
+            bool inside = player.position.y - half > floor.y - 0.3f;
+            if (inside && Feet.Count == 0)
+                return;
+            PlayerClimb.ClickRatlines(); // holds one still for a moment
+            player.position = (inside ? Feet.OrderBy(f => (f.position - player.position).sqrMagnitude).First().position : floor) + Vector3.up * half;
+        }
+
+        /// <summary>The place on its floor nearest to this one.</summary>
+        private Vector3? Floor(Vector3 near)
+        {
+            MeshCollider[] parts = Solid.GetComponentsInChildren<MeshCollider>();
+            var found = new List<Vector3>();
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 around = Quaternion.Euler(0f, 0f, i * 30f) * Vector3.right;
+                Vector3 from = Solid.TransformPoint(around - Vector3.forward * 2.2f); // above its rail
+                List<Vector3> hits = parts.Select(p => p.Raycast(new Ray(from, Vector3.down), out RaycastHit hit, 2f) ? hit.point : (Vector3?)null)
+                    .Where(p => p != null).Select(p => p.Value).ToList();
+                if (hits.Count > 0)
+                    found.Add(hits.OrderByDescending(p => p.y).First());
+            }
+            if (found.Count == 0)
+                return null;
+            // Not on the posts, nor through the hole one climbs through.
+            float level = found.Select(p => p.y).OrderBy(y => y).ElementAt(found.Count / 2);
+            return found.Where(p => Mathf.Abs(p.y - level) < 0.2f).OrderBy(p => (p - near).sqrMagnitude).First();
+        }
+    }
+}
