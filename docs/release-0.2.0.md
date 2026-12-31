@@ -1,11 +1,11 @@
-# Ship Builder 0.2.0 Alpha (draft, not published)
+# Ship Builder 0.2.0 Alpha
 
-Rigs from 0.1 carry over. Copy your saves first all the same.
+Rigs you built with 0.1 carry over. **This is still an alpha: copy your saves before you try it.**
 
 **New**
 
-- **The bill.** Masts, stays, sails, crow's nests and moved fittings now cost what they would in the game, and you get half back for what
-  you take off. Set `Charge for rigs` to false in the config if you'd rather build for free.
+- **The bill.** Masts, stays, sails, crow's nests and moved fittings now cost money, at prices worked out from the game's own, and you get half back
+  for what you take off. Tell us if a price seems wrong. Set `Charge for rigs` to false in the config if you'd rather build for free.
 - **Shrouds** for every mast, with rungs to climb if you like. Masts over 8 m now need them, and get them by themselves. Masts you
   built in 0.1 are let off until you change them. The rule can be switched off (`Require shrouds`).
 - **Crow's nests** on any mast. One that a mast already has goes along when you move it, also Shipyard Expansion's. Click one from the rungs to climb in, and from inside to get down.
@@ -29,3 +29,14 @@ Rigs from 0.1 carry over. Copy your saves first all the same.
 **Known limits**
 
 - Ships whose masts are drawn as part of the hull (Swan's, Harun al-Rashid) can't be rebuilt.
+- If you take the mod out, a ship you built has her stock masts back, without sails. Put it back in and your rig returns.
+
+## Install or update
+
+You need Sailwind 1.0.7 with BepInEx 5. Unzip `ShipBuilder.zip` into `BepInEx/plugins`, over the old one if you have it.
+
+[Black Box](https://github.com/JohnGilb/SailwindBlackBox/releases) is optional, but please have it for the playtest: it makes the problem reports. Virtual Crew brings it along.
+
+If something goes wrong, press **Report issue** in the window, or **Ctrl+F12** anywhere, before you leave the yard if you can. Attach the report to an [issue](https://github.com/JohnGilb/SailwindBoatBuilder/issues).
+
+AI tools were used in the development of this mod.

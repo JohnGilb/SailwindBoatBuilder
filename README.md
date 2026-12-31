@@ -39,7 +39,7 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 It works on all the game's own ships. Some ships of other mods draw their masts as part of the hull (Swan's and the Harun
 al-Rashid), and those can't be rebuilt; the window says so.
 
-Masts, stays, sails and moved fittings are on the yard's bill, at the game's own prices; for what you take off you get half back. If you'd rather
+Masts, stays, sails and moved fittings are on the yard's bill, at prices worked out from the game's own; for what you take off you get half back. If you'd rather
 not pay for them, set `Charge for rigs` to false in the mod's config.
 
 ## If something goes wrong
