@@ -398,7 +398,7 @@ namespace ShipBuilder
                         yield return Wrong(" hits " + string.Join(" and ", NameObstructions.Of(checker, rig.Masts).Select(name =>
                         {
                             SparSpec spar = Work.Spars().FirstOrDefault(s => s.Name == name);
-                            return spar == null ? "the ship" : name == mast.name ? "its own mast's shrouds" : nameOf(spar);
+                            return spar == null ? "the ship" : name == mast.name ? (NestBuilder.IsHitBy(checker) ? "its own mast's crow's nest" : "its own mast's shrouds") : nameOf(spar);
                         }).Distinct().ToArray()));
                     else if (checker.IsCollidingWithSail())
                         yield return Wrong(" hits another sail");

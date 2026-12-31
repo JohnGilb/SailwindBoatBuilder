@@ -26,7 +26,10 @@ namespace ShipBuilder
         {
             const float radiusOfOne = 0.4f;
             float size = Mathf.Clamp(Mathf.Round((stock?.Radius ?? 0.2f) * mast.Scale / radiusOfOne * 20f) / 20f, Smallest, Largest);
-            return new NestSpec { Size = size, Down = 3.6f * size };
+            // Above the highest sail, if one hangs near the masthead: its yard would swing through the nest.
+            const float highest = 0.5f, room = 0.3f;
+            float clear = stock == null ? float.MaxValue : mast.Sails.Select(s => stock.Band * mast.Scale - s.Height - room).DefaultIfEmpty(float.MaxValue).Min();
+            return new NestSpec { Size = size, Down = Mathf.Max(highest, Mathf.Min(3.6f * size, clear)) };
         }
     }
 
@@ -77,9 +80,14 @@ namespace ShipBuilder
             }
         }
 
+        internal static bool IsHitBy(ShipyardSailColChecker checker) =>
+            NameObstructions.HitBy(checker).Any(h => h && h.transform.parent && h.transform.parent.name == HolderName);
+
+        private const string HolderName = "crows_nest";
+
         private static Transform Holder(NestSpec spec, Transform mast, int layer)
         {
-            Transform made = new GameObject("crows_nest") { layer = layer }.transform;
+            Transform made = new GameObject(HolderName) { layer = layer }.transform;
             made.SetParent(mast, false);
             made.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
             made.localScale = Vector3.one * spec.Size;
