@@ -10,7 +10,23 @@ namespace ShipBuilder
     [HarmonyPatch(typeof(Shipyard), nameof(Shipyard.ConfirmOrder))]
     internal static class HoldIllegalShips
     {
-        private static bool Prefix(Shipyard __instance)
+        /// <summary>The game says no by itself for several reasons, and marks the fee as paid when it doesn't.</summary>
+        private static void Postfix(bool __state, ref bool ___shipyardFeeAlreadyCharged)
+        {
+            if (___shipyardFeeAlreadyCharged)
+                EditorWindow.AtWork?.Confirmed();
+            else
+                ___shipyardFeeAlreadyCharged = __state;
+        }
+
+        private static bool Prefix(Shipyard __instance, ref bool ___shipyardFeeAlreadyCharged, out bool __state)
+        {
+            __state = ___shipyardFeeAlreadyCharged;
+            ___shipyardFeeAlreadyCharged = false;
+            return IsLegal(__instance);
+        }
+
+        private static bool IsLegal(Shipyard __instance)
         {
             BoatRefs ship = __instance.GetCurrentBoat().GetComponent<BoatRefs>();
             var rig = ship.GetComponent<Rig>();

@@ -93,6 +93,59 @@ namespace ShipBuilder
             Yard.UpdateOrder();
         });
 
+        // ---- Designs ----
+
+        private string DesignFolder => Designs.Folder(BepInEx.Paths.ConfigPath, Ship.GetComponent<SaveableObject>().sceneIndex, MastTemplate.NameOf(Ship));
+
+        public List<string> DesignNames() => Designs.In(DesignFolder);
+
+        public void SaveDesign(string name) => Try("save the design", () =>
+        {
+            Designs.Save(DesignFolder, name, shown);
+            RigReport.Note("design saved: " + name);
+        });
+
+        public void DeleteDesign(string name) => Try("delete the design", () => Designs.Delete(DesignFolder, name));
+
+        /// <summary>In place of the rig that is on her. One can go back with Undo.</summary>
+        public void OpenDesign(string name) => Try("open the design", () =>
+        {
+            ShipLayout layout = Designs.Read(DesignFolder, name, Work);
+            LayoutUpgrade.Apply(Ship, layout);
+            if (!rig)
+                Rig.Convert(Ship);
+            if (shown == null)
+                Look();
+            string before = shown;
+            Show(layout);
+            undo.Push(before);
+            redo.Clear();
+            unconfirmed = true;
+            RigReport.Note("design opened: " + name);
+        });
+
+        /// <summary>There are changes that the yard's Confirm hasn't kept.</summary>
+        private bool unconfirmed;
+
+        internal void Confirmed() => unconfirmed = false;
+
+        /// <summary>The order is off. What was on the ship is kept as a design.</summary>
+        internal void KeepUnfinished()
+        {
+            if (!unconfirmed || shown == null)
+                return;
+            unconfirmed = false;
+            try
+            {
+                Designs.Save(DesignFolder, Designs.Unfinished, shown);
+                RigReport.Note("unfinished design kept");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Ship Builder] can't keep the unfinished design: " + e.Message);
+            }
+        }
+
         // ---- Changing ----
 
         /// <summary>Work was changed. The ship follows once the mouse button is up.</summary>
@@ -103,6 +156,7 @@ namespace ShipBuilder
             if (Ship.GetComponent<Rig>() != rig) // the yard cancelled the order
             {
                 touched = false;
+                KeepUnfinished();
                 Look();
             }
             if (!rig)
@@ -130,6 +184,7 @@ namespace ShipBuilder
             string before = shown;
             Show(Work);
             undo.Push(before);
+            unconfirmed = true;
             RigReport.Note("changed");
             redo.Clear();
         });
@@ -147,6 +202,7 @@ namespace ShipBuilder
                 Show(ShipLayout.FromJson(from.Peek()));
                 from.Pop();
                 to.Push(now);
+                unconfirmed = true;
                 RigReport.Note(from == undo ? "undone" : "redone");
             });
         }

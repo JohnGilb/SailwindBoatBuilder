@@ -19,7 +19,18 @@ namespace ShipBuilder
         /// <summary>What the mouse is on: a handle, or the place where a click would put something. In the ship's frame.</summary>
         public static Vector3? PointedAt { get; private set; }
 
-        public EditSession Session { get; private set; }
+        public EditSession Session
+        {
+            get => AtWork;
+            private set
+            {
+                if (AtWork != value)
+                    AtWork?.KeepUnfinished(); // she has left the yard
+                AtWork = value;
+            }
+        }
+
+        public static EditSession AtWork { get; private set; }
         public bool Open;
 
         private enum Tab { Masts, Stays, Sails, Winches, Deck }
@@ -90,6 +101,8 @@ namespace ShipBuilder
                 StopPlacing();
                 return;
             }
+            if (Session == null)
+                showDesigns = false;
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
                 Session = new EditSession(yard);
             OverWindow = (Open ? window : launcher).Contains(Mouse);
@@ -601,8 +614,10 @@ namespace ShipBuilder
         private void Contents()
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label("<b>Ship Builder: " + MastTemplate.NameOf(Session.Ship) + "</b>", wrapped);
+            GUILayout.Label("<b>" + MastTemplate.NameOf(Session.Ship) + "</b>", wrapped);
             GUILayout.FlexibleSpace();
+            if (GUILayout.Toggle(showDesigns, "Designs", GUI.skin.button, GUILayout.Width(70f)) != showDesigns)
+                ShowDesigns(!showDesigns);
             if (GUILayout.Button("Report issue", GUILayout.Width(96f)))
                 noReport = noReport == null ? RigReport.OpenWindow() : null; // a second press takes the message away
             if (GUILayout.Button("Hide", GUILayout.Width(56f)))
@@ -614,6 +629,11 @@ namespace ShipBuilder
 
             if (Session.Failure != null)
                 GUILayout.Label(Session.Failure, bad);
+            if (showDesigns)
+            {
+                DesignPage();
+                return;
+            }
             if (!Session.Started)
             {
                 StartPage();
@@ -652,6 +672,82 @@ namespace ShipBuilder
                 Winches();
             GUILayout.EndScrollView();
             Footer();
+        }
+
+        // ---- Designs ----
+
+        private bool showDesigns;
+        private List<string> designs = new List<string>();
+        private string designName = "", deleting;
+
+        private void ShowDesigns(bool show)
+        {
+            showDesigns = show;
+            deleting = null;
+            designs = Session.DesignNames();
+        }
+
+        private void DesignPage()
+        {
+            GUILayout.Label("Rigs kept outside your save, for any ship of this kind. What you leave unconfirmed is kept here too.", wrapped);
+            GUILayout.Space(6f);
+            if (Session.Started)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Name", GUILayout.Width(44f));
+                designName = GUILayout.TextField(designName, 40);
+                string clean = Designs.Clean(designName);
+                bool there = designs.Any(d => string.Equals(d, clean, StringComparison.OrdinalIgnoreCase));
+                GUI.enabled = clean.Length > 0;
+                if (GUILayout.Button(there ? "Save over it" : "Save this rig", GUILayout.Width(100f)))
+                {
+                    Session.SaveDesign(clean);
+                    ShowDesigns(true);
+                }
+                GUI.enabled = true;
+                GUILayout.EndHorizontal();
+                GUILayout.Space(6f);
+            }
+            string obstacle = Session.Started ? null : Session.Obstacle();
+            if (obstacle != null)
+                GUILayout.Label("Not possible: " + obstacle + ".", bad);
+            if (designs.Count == 0)
+                GUILayout.Label("None yet.", wrapped);
+            listScroll = GUILayout.BeginScrollView(listScroll);
+            foreach (string design in designs)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(design, wrapped);
+                GUILayout.FlexibleSpace();
+                GUI.enabled = obstacle == null;
+                bool open = GUILayout.Button("Put on her", GUILayout.Width(84f));
+                GUI.enabled = true;
+                bool delete = GUILayout.Button(deleting == design ? "Really?" : "Delete", GUILayout.Width(64f));
+                GUILayout.EndHorizontal();
+                if (open)
+                {
+                    Session.OpenDesign(design);
+                    if (Session.Failure == null)
+                    {
+                        if (design != Designs.Unfinished)
+                            designName = design;
+                        ShowDesigns(false);
+                    }
+                    break;
+                }
+                if (!delete)
+                    continue;
+                if (deleting == design)
+                {
+                    Session.DeleteDesign(design);
+                    ShowDesigns(true);
+                    break;
+                }
+                deleting = design;
+            }
+            GUILayout.EndScrollView();
+            if (GUILayout.Button("Back"))
+                ShowDesigns(false);
         }
 
         private void StartPage()
@@ -774,6 +870,8 @@ namespace ShipBuilder
             }
         }
 
+        private bool shroudFields;
+
         private void Shrouds(MastSpec mast)
         {
             GUILayout.Space(6f);
@@ -797,7 +895,10 @@ namespace ShipBuilder
                 }
                 return;
             }
-            GUILayout.Label("<b>Shrouds</b>", wrapped);
+            if (GUILayout.Toggle(shroudFields, $"Shrouds: {shrouds.Ropes} on each side{(shrouds.Ratlines ? ", with rungs" : "")}...", GUI.skin.button) != shroudFields)
+                shroudFields = !shroudFields;
+            if (!shroudFields)
+                return;
             float ropes = shrouds.Ropes;
             if (Number("On each side", ref ropes, 1f, ShroudEdits.MostRopes, 1f, ""))
             {
