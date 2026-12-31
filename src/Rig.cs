@@ -429,8 +429,25 @@ namespace ShipBuilder
             col.height = length;
             col.center = Vector3.back * length / 2f;
             mast.walkColMast = twin.transform;
+            BeAPart(made, twin, upper.z < lower.z && Layout.Masts.All(m => m.Foot.z < lower.z), mass);
             Complete(mast, spec, mass, Vector3.zero);
             return mast;
+        }
+
+        /// <summary>
+        /// Every stock stay is a part from the yard's menu, and other mods rely on it: SailInfo names a stay by it, at every look at
+        /// one of its winches, and without it the winch won't turn.
+        /// </summary>
+        private static void BeAPart(GameObject made, GameObject twin, bool forestay, float mass)
+        {
+            var part = made.AddComponent<BoatPartOption>();
+            part.optionName = forestay ? "forestay" : "stay";
+            part.mass = Mathf.RoundToInt(mass);
+            part.requires = new List<BoatPartOption>();
+            part.requiresDisabled = new List<BoatPartOption>();
+            part.childOptions = new GameObject[0];
+            part.walkColObject = twin;
+            part.canInstall = true; // the yard asks
         }
 
         // ---- Bowsprits ----
