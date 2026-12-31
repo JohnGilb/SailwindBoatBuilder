@@ -37,7 +37,7 @@ namespace ShipBuilder.Tests
             ShipLayout came = Make.Layout(Make.Mast("m", 0f)), now = Make.Layout(Make.Mast("m", 0f));
             came.Masts[0].KeepFittings = now.Masts[0].KeepFittings = true;
             LayoutEdits.Place(now, now.Masts[0], new WithNest(), new Vector3(0f, 1f, 2f), Vector3.zero, 0f, 1f);
-            Assert.IsNotNull(now.Masts[0].Nest);
+            Assert.IsTrue(now.Masts[0].Nest.CameWithMast);
             Assert.AreEqual(1, Bill.For(came, now, new WithNest(), 100f, 150f).Count); // only moving the mast
             LayoutEdits.Place(came, came.Masts[0], new Catalog(), new Vector3(0f, 1f, 2f), Vector3.zero, 0f, 1f);
             Assert.IsNull(came.Masts[0].Nest);

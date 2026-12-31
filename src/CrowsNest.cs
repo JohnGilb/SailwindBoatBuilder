@@ -12,6 +12,8 @@ namespace ShipBuilder
         /// <summary>1 is the brig's, for a mast of 40 cm radius.</summary>
         public float Size = 1f;
         public float Turn;
+        /// <summary>It came with its mast from the yard, where the sails there now were allowed with it. They still are.</summary>
+        public bool CameWithMast;
 
         public const float Smallest = 0.6f, Largest = 1.2f;
 
@@ -23,7 +25,14 @@ namespace ShipBuilder
 
         /// <summary>The one on this mast, also if it is the game's own.</summary>
         public static NestSpec On(MastSpec mast, IRigCatalog catalog) =>
-            mast.Nest ?? (mast.KeepFittings && catalog.HasNest(mast.Template) ? For(mast, catalog.Mast(mast.Template)) : null);
+            mast.Nest ?? (mast.KeepFittings && catalog.HasNest(mast.Template) ? Along(mast, catalog.Mast(mast.Template)) : null);
+
+        private static NestSpec Along(MastSpec mast, MastInfo stock)
+        {
+            NestSpec nest = For(mast, stock);
+            nest.CameWithMast = true;
+            return nest;
+        }
 
         /// <summary>One that fits this mast.</summary>
         public static NestSpec For(MastSpec mast, MastInfo stock)
@@ -107,7 +116,7 @@ namespace ShipBuilder
         {
             if (!Stock())
                 return;
-            Transform seen = Holder(spec, spar, spar.gameObject.layer), solid = Holder(spec, walked, walked.gameObject.layer);
+            Transform seen = Holder(spec, spar, spar.gameObject.layer), solid = Holder(spec, walked, spec.CameWithMast ? 0 : walked.gameObject.layer); // sails look out for the mast's layer only
             NestEntry entry = null;
             foreach (MeshFilter part in Stock().GetComponentsInChildren<MeshFilter>(true).Where(p => p.sharedMesh))
             {
