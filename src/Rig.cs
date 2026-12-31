@@ -319,6 +319,62 @@ namespace ShipBuilder
                     hidden.Add(part);
                 part.SetActive(false);
             }
+            FollowTheYard();
+        }
+
+        /// <summary>
+        /// A stock mast that stands where it stood is a copy, with whatever the yard had fitted on it. If the yard's menu now puts a
+        /// nest there or takes it off, that happens to the hidden mast, and ours has to do the same.
+        /// </summary>
+        private void FollowTheYard()
+        {
+            foreach (Mast mast in Masts)
+            {
+                var spec = mast.GetComponent<BuiltMast>().Spec as MastSpec;
+                Mast stock = spec != null && spec.KeepFittings ? spec.Template.Find() : null;
+                if (!stock || stock.GetComponentInParent<BoatRefs>() != refs)
+                    continue;
+                Transform model = mast.transform.Find("model");
+                if (model)
+                    Follow(stock.transform, model);
+                if (stock.walkColMast && mast.walkColMast)
+                    Follow(stock.walkColMast, mast.walkColMast);
+            }
+        }
+
+        private static void Follow(Transform stock, Transform copy)
+        {
+            foreach (IGrouping<string, Transform> alike in copy.Cast<Transform>().GroupBy(t => t.name).ToList())
+            {
+                Transform[] ours = alike.ToArray(), theirs = stock.Cast<Transform>().Where(t => t.name == alike.Key).ToArray();
+                if (ours.Length != theirs.Length)
+                    continue; // some weren't copied, so there is no telling which is which
+                for (int i = 0; i < ours.Length; i++)
+                {
+                    if (ours[i].gameObject.activeSelf != theirs[i].gameObject.activeSelf)
+                        ours[i].gameObject.SetActive(theirs[i].gameObject.activeSelf);
+                    Follow(theirs[i], ours[i]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// This part of the yard's menu is a crow's nest that isn't seen, as its mast is hidden and the one we have for it was moved.
+        /// </summary>
+        public bool HidesNest(BoatPartOption option)
+        {
+            List<Transform> nests = StockNest.Of(option);
+            if (nests.Count == 0)
+                return false;
+            Mast[] all = Layout.Masts.Select(m => m.Template.Find()).Where(m => m).ToArray();
+            MastSpec[] kept = Layout.Masts.Where(m => m.KeepFittings).ToArray();
+            return !nests.Any(nest =>
+            {
+                if (nest.name.StartsWith("crows_nest_mid") && refs.GetComponent<SaveableObject>().sceneIndex == 70) // the jong's
+                    return kept.Any(m => m.Template.Name == (nest.name == "crows_nest_mid0" ? "mast_main_1" : "mast_main_2"));
+                Mast on = nest.GetComponentsInParent<Mast>(true).FirstOrDefault();
+                return kept.Select(m => m.Template.Find()).Any(m => m && (on ? m == on : StockNest.Holds(m, StockNest.At(refs, nest), all)));
+            });
         }
 
         /// <summary>What was hidden though it isn't an option, so that the game won't bring it back itself.</summary>

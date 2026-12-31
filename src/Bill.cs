@@ -223,8 +223,10 @@ namespace ShipBuilder
         /// What the yard asks for exchanging masts and stays that are hidden while a rig of ours is on. She doesn't get them, so she
         /// doesn't pay. If she ever goes back to stock masts, our bill has them.
         /// </summary>
-        internal static int ForHidden(Shipyard yard)
+        /// <param name="nests">Of that, for crow's nests of masts that were moved.</param>
+        internal static int ForHidden(Shipyard yard, out int nests)
         {
+            nests = 0;
             BoatRefs ship = yard.GetCurrentBoat().GetComponent<BoatRefs>();
             var rig = ship.GetComponent<Rig>();
             if (!rig)
@@ -235,14 +237,26 @@ namespace ShipBuilder
             for (int i = 0; i < parts.Count; i++)
             {
                 BoatPart part = parts[i];
-                if (part.activeOption == ordered[i] || !part.partOptions.Any(o => o && o.GetComponent<Mast>() && rig.Hides(o.GetComponent<Mast>())))
+                if (part.activeOption == ordered[i])
                     continue;
                 BoatPartOption old = part.partOptions[part.activeOption], next = part.partOptions[ordered[i]];
-                float price = old.basePrice == next.basePrice ? 0f : next.basePrice - old.basePrice * 0.25f; // as the yard has it
-                sum += Mathf.RoundToInt((price + old.installCost + next.installCost) * yard.GetCurrencyRate());
+                int asked = Asked(old.basePrice, next.basePrice, old.installCost + next.installCost, yard.GetCurrencyRate());
+                if (part.partOptions.Any(o => o && o.GetComponent<Mast>() && rig.Hides(o.GetComponent<Mast>())))
+                {
+                    sum += asked;
+                    continue;
+                }
+                bool oldHidden = rig.HidesNest(old), nextHidden = rig.HidesNest(next);
+                if (oldHidden || nextHidden)
+                    nests += asked - Asked(oldHidden ? 0 : old.basePrice, nextHidden ? 0 : next.basePrice,
+                        (oldHidden ? 0 : old.installCost) + (nextHidden ? 0 : next.installCost), yard.GetCurrencyRate());
             }
-            return sum;
+            return sum + nests;
         }
+
+        /// <summary>What the yard asks for one part in place of another.</summary>
+        public static int Asked(int old, int next, int labour, float rate) =>
+            Mathf.RoundToInt(((old == next ? 0f : next - old * 0.25f) + labour) * rate);
 
         /// <summary>
         /// The yard asks a fee for any order. While building is free, it is waived if there is nothing on the order of the yard's own.
@@ -294,10 +308,10 @@ namespace ShipBuilder
             if (!__instance.GetCurrentBoat())
                 return;
             List<Bill.Item> bill;
-            int hidden, fee;
+            int hidden, nests, fee;
             try
             {
-                hidden = Bill.ForHidden(__instance);
+                hidden = Bill.ForHidden(__instance, out nests);
                 bill = Bill.Charged() ? Bill.For(__instance, ___originalData) : new List<Bill.Item>();
                 fee = Bill.Charged() ? 0 : Bill.FeeForOurs(__instance, ___originalData, ___currentOrderTotal - hidden, ___shipyardFeeAlreadyCharged);
             }
@@ -319,7 +333,10 @@ namespace ShipBuilder
             if (hidden != 0)
             {
                 ___currentOrderTotal -= hidden;
-                paper.AddLine((hidden > 0 ? hidden + " off" : -hidden + " more") + ": stock masts aren't fitted now");
+                Off(hidden - nests, "stock masts aren't fitted now");
+                Off(nests, "its mast was moved.");
+                if (nests != 0)
+                    paper.AddLine("Add nests in Ship Builder");
             }
             if (fee != 0)
             {
@@ -329,6 +346,12 @@ namespace ShipBuilder
             string currency = PlayerGold.GetCurrencyName(__instance.region);
             paper.SetTotalLine(___currentOrderTotal < 0 ? $"TOTAL: {-___currentOrderTotal} {currency} refund" : $"TOTAL: {___currentOrderTotal} {currency}");
             paper.DisplayCurrentText();
+
+            void Off(int amount, string why)
+            {
+                if (amount != 0)
+                    paper.AddLine((amount > 0 ? amount + " off: " : -amount + " more: ") + why);
+            }
         }
     }
 }

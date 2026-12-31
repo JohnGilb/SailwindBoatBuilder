@@ -70,9 +70,18 @@ namespace ShipBuilder
             return ship && Reaches(mast) && !others.Any(o => o && o != mast && o.GetComponentInParent<BoatRefs>() == ship && Reaches(o) && Top(o) < Top(mast) - 0.1f);
         }
 
+        /// <summary>Fitted, whether or not the mast is hidden: a nest that is taken off is switched off as a whole, and not its parts.</summary>
+        private static bool IsOn(Transform part, Transform mast)
+        {
+            for (; part && part != mast; part = part.parent)
+                if (!part.gameObject.activeSelf)
+                    return false;
+            return true;
+        }
+
         private static bool HasOwn(Mast mast)
         {
-            if (mast.GetComponentsInChildren<Transform>(true).Any(t => t != mast.transform && t.name.StartsWith("crows_nest") && t.gameObject.activeSelf))
+            if (mast.GetComponentsInChildren<Transform>(true).Any(t => t != mast.transform && t.name.StartsWith("crows_nest") && IsOn(t, mast.transform)))
                 return true;
             var ship = mast.GetComponentInParent<BoatRefs>();
             if (!ship || !ship.boatModel || ship.GetComponent<SaveableObject>().sceneIndex != Jong)
@@ -85,21 +94,35 @@ namespace ShipBuilder
         /// Shipyard Expansion's nests and the Cagafuego's that are on her now. Each has all of its ropes and ladders with it. Some options hold one for
         /// each place of the mast, called like the option and a number.
         /// </summary>
-        public static List<Transform> Loose(BoatRefs ship)
+        public static List<Transform> Loose(BoatRefs ship) => ship.boatModel ? LooseIn(ship.boatModel, false) : new List<Transform>();
+
+        private static List<Transform> LooseIn(Transform root, bool alsoOff)
         {
             string[] names = { "crowsnest", "foremast crowsnest", "mainmast crowsnest", "bucket_ladder" };
-            if (!ship.boatModel)
-                return new List<Transform>();
-            List<Transform> all = ship.boatModel.GetComponentsInChildren<Transform>().Where(t => names.Any(n => t.name.StartsWith(n)) && !t.Cast<Transform>().Any(c => c.name.StartsWith(t.name + "_"))
-                && t.GetComponentInChildren<MeshRenderer>()).ToList();
+            List<Transform> all = root.GetComponentsInChildren<Transform>(alsoOff).Where(t => names.Any(n => t.name.StartsWith(n)) && !t.Cast<Transform>().Any(c => c.name.StartsWith(t.name + "_"))
+                && t.GetComponentsInChildren<MeshRenderer>(alsoOff).Length > 0).ToList();
             return all.Where(t => !all.Any(o => o != t && t.IsChildOf(o))).ToList();
+        }
+
+        /// <summary>The nests that a part from the yard's menu puts on the ship, also while it isn't fitted. None if it is another part.</summary>
+        public static List<Transform> Of(BoatPartOption option)
+        {
+            List<Transform> loose = LooseIn(option.transform, true);
+            return loose.Count > 0 ? loose : new[] { option.gameObject }.Concat(option.childOptions ?? new GameObject[0])
+                .Where(o => o && o.name.StartsWith("crows_nest")).Select(o => o.transform).ToList();
         }
 
         public static Vector3 At(BoatRefs ship, Transform nest)
         {
             const float lowest = 4f; // some have their pivot on the keel
             Vector3 at = ship.transform.InverseTransformPoint(nest.position);
-            return at.y > lowest ? at : ship.transform.InverseTransformPoint(nest.GetComponentInChildren<MeshRenderer>().bounds.center);
+            return at.y > lowest ? at : ship.transform.InverseTransformPoint(Middle(nest));
+        }
+
+        private static Vector3 Middle(Transform nest)
+        {
+            MeshFilter part = nest.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f => f.sharedMesh);
+            return part ? part.transform.TransformPoint(part.sharedMesh.bounds.center) : nest.position; // a renderer that is off has no bounds
         }
 
         private static bool IsRound(BoatRefs ship, Mast mast, Vector3 at)

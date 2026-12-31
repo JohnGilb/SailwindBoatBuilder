@@ -238,6 +238,16 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void OneKnowsWhatTheYardAsksForAPart()
+        {
+            // As seen in game at a rate of 0.22, for a nest of 1500 with 1500 labour.
+            Assert.AreEqual(660, Bill.Asked(0, 1500, 1500, 0.22f));
+            Assert.AreEqual(248, Bill.Asked(1500, 0, 1500, 0.22f)); // labour, less a quarter of its price
+            Assert.AreEqual(660, Bill.Asked(1500, 1500, 3000, 0.22f)); // one for another of the same price
+            Assert.AreEqual(0, Bill.Asked(0, 0, 0, 0.22f)); // both hidden
+        }
+
+        [Test]
         public void LongerMastKeepsItsTopAndItsStays()
         {
             MastSpec mast = Make.Mast("m", 0f), other = Make.Mast("other", 4f);
