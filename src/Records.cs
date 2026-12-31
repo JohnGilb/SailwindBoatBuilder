@@ -50,8 +50,15 @@ namespace ShipBuilder
                 GameState.modData.Remove(old);
             foreach (KeyValuePair<int, string> layout in Saved.Concat(Unread))
                 GameState.modData[Key + layout.Key] = layout.Value;
-            foreach (Rig rig in Resources.FindObjectsOfTypeAll<Rig>())
+            foreach (Rig rig in Resources.FindObjectsOfTypeAll<Rig>().Where(r => !IsCopy(r)))
                 GameState.modData[Key + rig.GetComponent<SaveableObject>().sceneIndex] = rig.Snapshot();
+        }
+
+        /// <summary>Whether it is on a copy that a mod made of a ship, which has a rig of her own.</summary>
+        private static bool IsCopy(Rig rig)
+        {
+            SaveableObject real = MastRef.Registered(rig.GetComponent<SaveableObject>().sceneIndex);
+            return real && real.gameObject != rig.gameObject && real.GetComponent<Rig>();
         }
 
         /// <summary>After the game has loaded a record: put on the rig that belongs to it, if any.</summary>

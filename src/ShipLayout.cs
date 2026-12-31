@@ -98,13 +98,23 @@ namespace ShipBuilder
             return mast;
         }
 
+        /// <summary>The ship with this number that the game itself saves and loads, or null.</summary>
+        internal static SaveableObject Registered(int ship)
+        {
+            SaveableObject[] all = SaveLoadManager.instance ? SaveLoadManager.instance.GetCurrentObjects() : null;
+            return all != null && ship >= 0 && ship < all.Length ? all[ship] : null;
+        }
+
         private Mast Search()
         {
             // Ships that are far away are switched off, so ask for those too. Names repeat on some ships, and slots may
             // change when a mod is updated.
+            SaveableObject real = Registered(Ship);
             Mast[] named = Resources.FindObjectsOfTypeAll<BoatRefs>()
                 .Where(b => b.gameObject.scene.IsValid() && b.GetComponent<SaveableObject>() && b.GetComponent<SaveableObject>().sceneIndex == Ship)
-                .OrderBy(b => b.masts != null && b.masts.Any(m => m) ? 0 : 1) // there is a second brig, never used, with the same number
+                // The ship herself, and not one of the hidden copies that some mods keep (Shipwright and Transport), with the same number.
+                .OrderBy(b => real && b.gameObject == real.gameObject ? 0 : 1)
+                .ThenBy(b => b.masts != null && b.masts.Any(m => m) ? 0 : 1) // there is a second brig, never used, with the same number
                 .SelectMany(b => b.GetComponentsInChildren<Mast>(true))
                 .Where(m => m.name == Name && !m.GetComponent<BuiltMast>()).ToArray();
             return named.FirstOrDefault(m => m.orderIndex == Slot) ?? named.FirstOrDefault();
