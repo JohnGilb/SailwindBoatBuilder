@@ -88,7 +88,7 @@ namespace ShipBuilder
         public List<float> Surfaces(float x, float z) => Surfaces(x, z, null);
 
         public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
-            .Select(f => new FittingInfo { Key = f.Key, Name = f.Name, Home = f.Home, Box = f.Box, Pump = f.IsPump }).ToList();
+            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump }).ToList();
 
         public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship));
 
@@ -98,9 +98,25 @@ namespace ShipBuilder
         {
             Vector3 from = ToWalk(new Vector3(x, Above, z)), down = (ToWalk(new Vector3(x, 0f, z)) - from).normalized;
             HashSet<Transform> masts = MastTwins();
-            return Physics.RaycastAll(from, down, Above + Below, ~0, QueryTriggerInteraction.Ignore)
-                .Where(h => Vector3.Dot(h.normal, down) < -0.5f && IsShip(h.collider, masts) && (without == null || !without.Any(f => f.Owns(h.collider.transform))))
-                .Select(h => Above - h.distance).ToList();
+            List<RaycastHit> hits = Physics.RaycastAll(from, down, Above + Below, ~0, QueryTriggerInteraction.Ignore)
+                .Where(h => IsShip(h.collider, masts) && (without == null || !without.Any(f => f.Owns(h.collider.transform)))).ToList();
+            var surfaces = hits.Where(h => Vector3.Dot(h.normal, down) < -0.5f).Select(h => Above - h.distance).ToList();
+            if (without == null)
+                return surfaces;
+            // Of each mesh that finds only the top. A hold is often one with the deck above it.
+            const float below = 0.05f;
+            foreach (RaycastHit top in hits)
+            {
+                float gone = top.distance + below;
+                while (gone < Above + Below && top.collider.Raycast(new Ray(from + down * gone, down), out RaycastHit next, Above + Below - gone))
+                {
+                    gone += next.distance;
+                    if (Vector3.Dot(next.normal, down) < -0.5f)
+                        surfaces.Add(Above - gone);
+                    gone += below;
+                }
+            }
+            return surfaces;
         }
 
         /// <summary>The first thing on the ship that a line of sight meets, apart from masts, or null.</summary>

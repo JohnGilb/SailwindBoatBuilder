@@ -75,7 +75,7 @@ namespace ShipBuilder.Tests
             now = Make.Layout(mast);
             now.Fittings.Add(new FittingSpec { What = "wheel" });
             Assert.AreEqual(150f, Total(came, now), 0.1f);
-            Assert.AreEqual(0, Bill.For(came, now, new Catalog(), 100f, 150f, aboard: key => false).Count); // taken off since
+            Assert.AreEqual(0, Bill.For(came, now, new Catalog(), 100f, 150f, nameOf: key => null).Count); // taken off since
         }
     }
 }

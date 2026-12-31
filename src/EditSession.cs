@@ -640,8 +640,7 @@ namespace ShipBuilder
 
         public List<FittingInfo> Fittings() => Hull.Fittings();
 
-        /// <summary>The names of those that are parts one orders, and that she doesn't have.</summary>
-        public List<string> FittingsToOrder() => DeckFitting.Of(Ship).Where(f => !f.IsFitted).Select(f => f.Name).ToList();
+        public List<string> FittingsToOrder() => DeckFitting.ToOrder(Ship);
 
         public void Place(FittingInfo fitting, Vector3 at, float turn)
         {

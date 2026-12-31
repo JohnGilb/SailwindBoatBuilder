@@ -8,7 +8,7 @@ namespace ShipBuilder
     /// <summary>
     /// A fitting of the ship's own that can stand elsewhere on deck: a helm or a bilge pump. It isn't copied but moved, so it keeps its link
     /// to the rudder. The wheel sets its own angles in every frame, and the stand is often not its parent, so all that
-    /// belongs together goes under a pivot, which is moved. The same with its shape in the copy that people walk on.
+    /// belongs together goes under pivots, which are moved. The same with its shape in the copy that people walk on.
     /// </summary>
     public class DeckFitting
     {
@@ -56,9 +56,9 @@ namespace ShipBuilder
 
         private readonly List<Place> places = new List<Place>();
         private BoatRefs ship;
-        private Transform pivot, walkPivot;
+        private readonly List<Transform> pivots = new List<Transform>(), walkPivots = new List<Transform>();
 
-        public bool IsMoved => pivot;
+        public bool IsMoved => pivots.Any(p => p);
 
         /// <summary>It is on her now. Some helms and pumps are parts one orders.</summary>
         public bool IsFitted => Parts.Any(p => p && p.gameObject.activeSelf && Handles(p).Any(h => IsOn(h.transform)));
@@ -94,7 +94,9 @@ namespace ShipBuilder
         {
             // The main sheet's block sits on the small dhow's post.
             { 10, new[] { new[] { "steering_wheel", "Cube_004", "rope_holder", "rope_att_angle_extension" } } },
-            { 20, new[] { new[] { "steering_wheel", "steering_wheel (big)", "structure/Cube_005" } } }, // one or the other wheel
+            // One or the other wheel. Shipyard Expansion puts them in a part of its own, and offers another helm further aft.
+            { 20, new[] { new[] { "steering_wheel", "steering_wheel (big)", "structure/Cube_005", "front_helm_parent/steering_wheel", "front_helm_parent/steering_wheel (big)" },
+                new[] { "SE_parts_sanbuq(Clone)/wheel_holder" } } },
             { 30, new[] { new[] { "steering_wheel_A", "structure/steering_wheel_tower_A" } } },
             { 40, new[] { new[] { "steering_wheel", "structure/Cube_004" } } },
             { 50, new[] { new[] { "helm_base__bottom" }, new[] { "helm_base__top" } } },
@@ -107,7 +109,7 @@ namespace ShipBuilder
         private static readonly Dictionary<int, string[]> KnownPumps = new Dictionary<int, string[]>
         {
             { 10, new string[0] },
-            { 20, new[] { "bilge pumps/bilge_pump_A" } },
+            { 20, new[] { "bilge pumps/bilge_pump_A", "SE_parts_sanbuq(Clone)/bilge_pump_A" } },
             { 30, new[] { "bilge pumps (1)/bilge_pump_A" } },
             { 40, new string[0] },
             { 50, new[] { "bilge pumps (stern/bilge_pump_M", "bilge pumps (midship/bilge_pump_M" } },
@@ -125,6 +127,16 @@ namespace ShipBuilder
                 Found.Add(ship, found = Search(ship));
             return found;
         }
+
+        /// <summary>Just "Helm" while she has only one, also if another could be ordered.</summary>
+        public static string NameOf(BoatRefs ship, DeckFitting fitting) =>
+            Of(ship).Count(f => f.IsPump == fitting.IsPump && f.IsFitted) > 1 ? fitting.Name : fitting.IsPump ? Pump : Helm;
+
+        private const string Helm = "Helm", Pump = "Bilge pump";
+
+        /// <summary>What she has none of, but could order.</summary>
+        public static List<string> ToOrder(BoatRefs ship) =>
+            Of(ship).GroupBy(f => f.IsPump).Where(kind => !kind.Any(f => f.IsFitted)).Select(kind => kind.Key ? Pump : Helm).ToList();
 
         private static List<DeckFitting> Search(BoatRefs ship)
         {
@@ -148,8 +160,8 @@ namespace ShipBuilder
                     found.Add(new DeckFitting(ship, PathOf(pump, model), new[] { pump }, true));
             else
                 Stands(true);
-            NameThem(found.Where(f => !f.IsPump).ToList(), "Helm");
-            NameThem(found.Where(f => f.IsPump).ToList(), "Bilge pump");
+            NameThem(found.Where(f => !f.IsPump).ToList(), Helm);
+            NameThem(found.Where(f => f.IsPump).ToList(), Pump);
             return found;
 
             // On other ships only if the handle is part of its stand. Else there is no telling what belongs to it.
@@ -240,14 +252,21 @@ namespace ShipBuilder
                 PutBack();
                 return;
             }
-            if (!pivot)
+            if (!IsMoved)
                 Gather();
             // As if the ship had turned about the fitting's home by its turn, and then been moved.
             Quaternion turn = ship.transform.rotation * Quaternion.Euler(0f, spec.Turn, 0f) * Quaternion.Inverse(ship.transform.rotation);
             Vector3 home = ship.transform.TransformPoint(spec.Home), at = ship.transform.TransformPoint(spec.At);
-            pivot.SetPositionAndRotation(at + turn * (pivot.parent.position - home), turn * pivot.parent.rotation);
-            walkPivot.localPosition = walkPivot.parent.InverseTransformPoint(ToWalk(pivot.position));
-            walkPivot.rotation = WalkTurn * pivot.rotation;
+            Pose(pivots, home, at, turn);
+            Quaternion walk = WalkTurn;
+            Pose(walkPivots, ToWalk(home), ToWalk(at), walk * turn * Quaternion.Inverse(walk));
+        }
+
+        /// <summary>A pivot at rest is where its parent is.</summary>
+        private static void Pose(List<Transform> pivots, Vector3 home, Vector3 at, Quaternion turn)
+        {
+            foreach (Transform pivot in pivots.Where(p => p))
+                pivot.SetPositionAndRotation(at + turn * (pivot.parent.position - home), turn * pivot.parent.rotation);
         }
 
         private Vector3 ToWalk(Vector3 at)
@@ -267,42 +286,40 @@ namespace ShipBuilder
 
         private void Gather()
         {
-            // Below what it was in, if that is one thing: it may be a part that one orders, and goes when that is taken off.
-            Transform around = CommonParent(Parts, ship.boatModel);
-            pivot = NewPivot(around, around.position, around.rotation);
-            walkPivot = NewPivot(CommonParent(twins, Rig.WalkedCopy(ship)), ToWalk(pivot.position), WalkTurn * pivot.rotation);
-            // Some mods take the first wheel they find, so the order stays.
-            int order = Parts.Where(p => p && p.parent == around).Select(p => p.GetSiblingIndex()).DefaultIfEmpty(around.childCount).Min();
-            foreach (Transform part in Parts.Concat(twins).Where(p => p))
-                places.Add(new Place { Part = part, Parent = part.parent, Order = part.GetSiblingIndex(), Position = part.localPosition, Rotation = part.localRotation, Scale = part.localScale });
-            foreach (Transform part in Parts.Where(p => p))
-                part.SetParent(pivot, true);
-            foreach (Transform twin in twins.Where(t => t))
-                twin.SetParent(walkPivot, true);
-            pivot.SetSiblingIndex(order);
+            Gather(Parts, ship.boatModel, pivots);
+            Gather(twins, Rig.WalkedCopy(ship), walkPivots);
         }
 
-        /// <summary>What all of them are in, or else this. Not one that is stretched, as what turns in it would be bent.</summary>
-        private static Transform CommonParent(List<Transform> parts, Transform otherwise)
+        /// <summary>
+        /// Each part stays in what it was in, as that may be a part that one orders, and goes when that is taken off. Not if that
+        /// is stretched: what turns in it would be bent.
+        /// </summary>
+        private void Gather(List<Transform> parts, Transform otherwise, List<Transform> made)
         {
-            List<Transform> parents = parts.Where(p => p).Select(p => p.parent).Distinct().ToList();
-            if (parents.Count != 1 || !parents[0])
-                return otherwise;
-            Vector3 scale = parents[0].lossyScale;
-            return Mathf.Abs(scale.x - scale.y) < 0.001f && Mathf.Abs(scale.x - scale.z) < 0.001f ? parents[0] : otherwise;
+            foreach (IGrouping<Transform, Transform> group in parts.Where(p => p).GroupBy(p => IsStretched(p.parent) ? otherwise : p.parent).ToList())
+            {
+                Transform pivot = new GameObject("moved fitting") { layer = group.Key.gameObject.layer }.transform;
+                pivot.SetParent(group.Key, false);
+                // Some mods take the first wheel they find, so the order stays.
+                int order = group.Where(p => p.parent == group.Key).Select(p => p.GetSiblingIndex()).DefaultIfEmpty(group.Key.childCount).Min();
+                foreach (Transform part in group)
+                    places.Add(new Place { Part = part, Parent = part.parent, Order = part.GetSiblingIndex(), Position = part.localPosition, Rotation = part.localRotation, Scale = part.localScale });
+                foreach (Transform part in group)
+                    part.SetParent(pivot, true);
+                pivot.SetSiblingIndex(order);
+                made.Add(pivot);
+            }
         }
 
-        private static Transform NewPivot(Transform parent, Vector3 position, Quaternion rotation)
+        private static bool IsStretched(Transform around)
         {
-            Transform made = new GameObject("moved fitting") { layer = parent.gameObject.layer }.transform;
-            made.SetParent(parent, false);
-            made.SetPositionAndRotation(position, rotation);
-            return made;
+            Vector3 scale = around.lossyScale;
+            return Mathf.Abs(scale.x - scale.y) > 0.001f || Mathf.Abs(scale.x - scale.z) > 0.001f;
         }
 
         public void PutBack()
         {
-            if (!pivot)
+            if (!IsMoved)
                 return;
             foreach (Place place in places.Where(p => p.Part && p.Parent).OrderBy(p => p.Order))
             {
@@ -313,9 +330,10 @@ namespace ShipBuilder
                 place.Part.localScale = place.Scale;
             }
             places.Clear();
-            Object.Destroy(pivot.gameObject);
-            Object.Destroy(walkPivot.gameObject);
-            pivot = walkPivot = null;
+            foreach (Transform pivot in pivots.Concat(walkPivots).Where(p => p))
+                Object.Destroy(pivot.gameObject);
+            pivots.Clear();
+            walkPivots.Clear();
         }
     }
 }

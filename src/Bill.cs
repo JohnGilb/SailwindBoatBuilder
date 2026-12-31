@@ -31,9 +31,9 @@ namespace ShipBuilder
         /// <param name="stayRate">The price of one metre of stay on this ship.</param>
         /// <param name="moving">The price of moving a helm or a pump on her.</param>
         /// <param name="onTheYardsBill">Prefabs of sails that were ordered in the yard's own menu.</param>
-        /// <param name="aboard">Whether she has the fitting with this key. Some are parts one orders.</param>
+        /// <param name="nameOf">The name of the fitting with this key, or null if she doesn't have it. Some are parts one orders.</param>
         public static List<Item> For(ShipLayout came, ShipLayout now, IRigCatalog catalog, float stayRate, float moving, IEnumerable<int> onTheYardsBill = null,
-            Func<string, bool> aboard = null)
+            Func<string, string> nameOf = null)
         {
             var bill = new List<Item>();
             foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
@@ -65,11 +65,15 @@ namespace ShipBuilder
                     Add($"stay, {was:0} m -> {length:0} m", Difference((length - was) * stayRate) + length * stayRate * Rigging);
             }
             Sails();
-            foreach (string what in came.Fittings.Concat(now.Fittings).Select(f => f.What).Distinct().Where(f => aboard == null || aboard(f)))
+            foreach (string what in came.Fittings.Concat(now.Fittings).Select(f => f.What).Distinct())
             {
                 FittingSpec old = came.Fittings.FirstOrDefault(f => f.What == what), fitting = now.Fittings.FirstOrDefault(f => f.What == what);
                 if (old == null || fitting == null || (old.At - fitting.At).magnitude > 0.01f || Mathf.Abs(old.Turn - fitting.Turn) > 0.1f)
-                    Add("move deck fitting", moving);
+                {
+                    string name = nameOf == null ? "deck fitting" : nameOf(what);
+                    if (name != null)
+                        Add("move " + name.ToLower(), moving);
+                }
             }
             return bill;
 
@@ -184,7 +188,7 @@ namespace ShipBuilder
                 return new List<Item>();
             return For(came, rig ? rig.Layout : StockRig.Capture(ship), new GameCatalog(), StayRate(ship), yard.GetShipyardFee(),
                 ship.masts.Where(m => m && m.sails != null).SelectMany(m => m.sails).Select(s => s.GetComponent<Sail>()).Where(s => !s.IsInstalled()).Select(s => s.prefabIndex),
-                key => DeckFitting.Of(ship).Any(f => f.Key == key && f.IsFitted));
+                key => DeckFitting.Of(ship).Where(f => f.Key == key && f.IsFitted).Select(f => DeckFitting.NameOf(ship, f)).FirstOrDefault());
         }
 
         /// <summary>By her stock stays, as a large ship's cost more.</summary>
