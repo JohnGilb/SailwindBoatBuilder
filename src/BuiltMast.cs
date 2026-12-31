@@ -19,6 +19,8 @@ namespace ShipBuilder
         }
 
         public SparSpec Spec;
+        /// <summary>Sails whose mod is gone. They can't be hung, but stay in the layout until it is back.</summary>
+        public readonly List<SailSpec> Missing = new List<SailSpec>();
         public float Mass;
         /// <summary>Where a halyard passes it, unless the sail says otherwise. From the top, in its own frame.</summary>
         public Vector3 HalyardPoint;

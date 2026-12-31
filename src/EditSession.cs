@@ -100,7 +100,7 @@ namespace ShipBuilder
 
         public List<string> DesignNames() => Designs.In(DesignFolder);
 
-        public void SaveDesign(string name) => Try("save the design", () =>
+        public void SaveDesign(string name) => TryFile("save the design", () =>
         {
             if (string.Equals(Designs.Clean(name), Designs.Unfinished, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("that name is for what you leave unconfirmed");
@@ -108,7 +108,7 @@ namespace ShipBuilder
             RigReport.Note("design saved: " + name);
         });
 
-        public void DeleteDesign(string name) => Try("delete the design", () => Designs.Delete(DesignFolder, name));
+        public void DeleteDesign(string name) => TryFile("delete the design", () => Designs.Delete(DesignFolder, name));
 
         /// <summary>In place of the rig that is on her. One can go back with Undo.</summary>
         public void OpenDesign(string name) => Try("open the design", () =>
@@ -176,6 +176,7 @@ namespace ShipBuilder
         public void Commit() => Try("change the rig", () =>
         {
             touched = false;
+            Work.Carried.Clear();
             Work.FromStock = false;
             foreach (SparSpec spar in Work.Spars())
                 WinchNeeds.Settle(spar, Catalog, Work);
@@ -262,19 +263,45 @@ namespace ShipBuilder
 
         private void Try(string what, Action action)
         {
+            if (!TryFile(what, action))
+                LookAgain();
+        }
+
+        /// <summary>For what doesn't change the rig.</summary>
+        private bool TryFile(string what, Action action)
+        {
             Failure = null;
             try
             {
                 action();
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
                 RigReport.Note(e.ToString());
                 Failure = $"Couldn't {what}: {e.Message}";
-                touched = false;
-                Look();
+                return false;
             }
+        }
+
+        /// <summary>Something went wrong, and she has her last rig back. The steps before it can still be undone.</summary>
+        private void LookAgain()
+        {
+            touched = false;
+            rig = Ship.GetComponent<Rig>();
+            if (rig && shown != null)
+                try
+                {
+                    shown = null; // so that Work is made afresh
+                    Sync();
+                    return;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                }
+            Look();
         }
 
         /// <summary>Starts from the rig that is on the ship, whoever put it there.</summary>

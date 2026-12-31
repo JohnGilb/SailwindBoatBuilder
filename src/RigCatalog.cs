@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace ShipBuilder
@@ -59,7 +60,8 @@ namespace ShipBuilder
         MastInfo Mast(MastRef template);
 
         /// <summary>This stock mast has a crow's nest that the yard fitted.</summary>
-        bool HasNest(MastRef template);
+        /// <param name="all">All of the ship's masts. The nest may be on one below.</param>
+        bool HasNest(MastRef template, IEnumerable<MastRef> all);
     }
 
     /// <summary>What the rules need to know of the ship. In her frame.</summary>
@@ -118,23 +120,31 @@ namespace ShipBuilder
     public class GameCatalog : IRigCatalog
     {
         private readonly Dictionary<int, SailInfo> sails = new Dictionary<int, SailInfo>();
-        private readonly Dictionary<Mast, float> withoutNest = new Dictionary<Mast, float>();
-        private readonly HashSet<Mast> withNest = new HashSet<Mast>();
+        private readonly Dictionary<Mast, Nests> nests = new Dictionary<Mast, Nests>();
 
-        /// <summary>Once seen it counts, as it is hidden when its mast is moved.</summary>
-        public bool HasNest(MastRef template)
+        private class Nests
+        {
+            public bool Own;
+            public List<Vector3> Round;
+            public float Looked;
+        }
+
+        private static bool IsHiddenByUs(Mast mast)
+        {
+            Rig rig = mast.GetComponentInParent<BoatRefs>()?.GetComponent<Rig>();
+            return rig && !rig.Layout.Masts.Any(m => m.KeepFittings && m.Template.Find() == mast);
+        }
+
+        /// <summary>What was there before its mast was moved counts. The yard's own menu may take a nest off, too.</summary>
+        public bool HasNest(MastRef template, IEnumerable<MastRef> all)
         {
             const float again = 1f; // seconds
             Mast mast = template?.Find();
-            if (!mast || withNest.Contains(mast))
-                return mast;
-            if (withoutNest.TryGetValue(mast, out float looked) && Time.unscaledTime < looked + again)
+            if (!mast)
                 return false;
-            withoutNest[mast] = Time.unscaledTime;
-            if (!StockNest.IsOn(mast))
-                return false;
-            withNest.Add(mast);
-            return true;
+            if (!nests.TryGetValue(mast, out Nests seen) || Time.unscaledTime > seen.Looked + again && !IsHiddenByUs(mast))
+                nests[mast] = seen = new Nests { Round = StockNest.Round(mast, out bool own), Own = own, Looked = Time.unscaledTime };
+            return seen.Own || seen.Round.Count > 0 && seen.Round.Any(n => StockNest.Holds(mast, n, all.Select(t => t?.Find())));
         }
 
         public SailInfo Sail(int prefab)

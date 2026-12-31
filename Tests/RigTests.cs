@@ -22,7 +22,7 @@ namespace ShipBuilder.Tests
             }
         }
 
-        public virtual bool HasNest(MastRef template) => false;
+        public virtual bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
 
         public MastInfo Mast(MastRef template) =>
             template?.Name == "bowsprit" ? new MastInfo { Length = 5f, Band = 4f, Below = 0f, Radius = 0.1f } :

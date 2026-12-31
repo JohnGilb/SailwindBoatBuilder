@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using NUnit.Framework;
@@ -12,7 +13,7 @@ namespace ShipBuilder.Tests
         /// <summary>The usual 12 m mast, with shrouds in the base game.</summary>
         private class Shrouded : IRigCatalog
         {
-            public bool HasNest(MastRef template) => false;
+            public bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
             public bool InTheGame = true;
             private readonly Catalog game = new Catalog();
             public SailInfo Sail(int prefab) => game.Sail(prefab);
@@ -49,6 +50,9 @@ namespace ShipBuilder.Tests
             bool Without(MastSpec mast) => ShroudEdits.Lacks(Make.Layout(mast), mast, new Shrouded(), hull);
             Assert.IsFalse(Without(Make.Mast("m", 0f)));
             Assert.IsTrue(Without(Make.Mast("m", 1f)));
+            hull.Came.KeepFittings = true; // it had her builders'
+            Assert.IsTrue(Without(Make.Mast("m", 0f)));
+            hull.Came.KeepFittings = false;
             hull.Came.Shrouds = new ShroudSpec(); // it had some and they were taken off
             Assert.IsTrue(Without(Make.Mast("m", 0f)));
         }

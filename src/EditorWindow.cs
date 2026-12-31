@@ -882,7 +882,7 @@ namespace ShipBuilder
                 GUILayout.Label("It has the shrouds her builders gave it.", wrapped);
                 if (GUILayout.Button("Take off its shrouds"))
                 {
-                    mast.Nest = NestSpec.On(mast, Session.Catalog);
+                    mast.Nest = NestSpec.On(mast, Session.Work, Session.Catalog);
                     mast.KeepFittings = false;
                     Session.Touch();
                 }
@@ -932,7 +932,7 @@ namespace ShipBuilder
             NestSpec nest = mast.Nest;
             if (!(Session.Catalog.Mast(mast.Template) is MastInfo stock))
                 return;
-            if (nest == null && NestSpec.On(mast, Session.Catalog) != null)
+            if (nest == null && NestSpec.On(mast, Session.Work, Session.Catalog) != null)
                 return; // the yard's own, for which there is the yard's own menu
             if (nest == null)
             {

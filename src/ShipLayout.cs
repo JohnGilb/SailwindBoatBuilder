@@ -32,6 +32,18 @@ namespace ShipBuilder
         /// <summary>Everything that carries sails.</summary>
         public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>()).Concat(Bowsprits.Cast<SparSpec>());
 
+        /// <summary>
+        /// What goes along with a part that is being dragged: what was on it at first, not what it passes on the way. Not saved.
+        /// </summary>
+        internal readonly Dictionary<string, object> Carried = new Dictionary<string, object>();
+
+        internal List<T> CarriedBy<T>(string part, Func<IEnumerable<T>> find)
+        {
+            if (!Carried.TryGetValue(part, out object found))
+                Carried[part] = found = find().ToList();
+            return (List<T>)found;
+        }
+
         public string ToJson()
         {
             using (var stream = new MemoryStream())

@@ -36,6 +36,17 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void OnesThatOthersNamedCanBeUsedToo()
+        {
+            string odd = " a very long name that someone gave a file they share with friends";
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, odd + ".json"), Make.Layout(Make.Mast("a", 1f)).ToJson());
+            Assert.AreEqual(1, Designs.Read(folder, Designs.In(folder)[0], null).Masts.Count);
+            Designs.Delete(folder, odd);
+            Assert.IsEmpty(Designs.In(folder));
+        }
+
+        [Test]
         public void PartsThatAreOnHerKeepTheirPlaces()
         {
             ShipLayout now = Make.Layout(Make.Mast("a", 0f)), design = Make.Layout(Make.Mast("a", 2f), Make.Mast("b", 3f));

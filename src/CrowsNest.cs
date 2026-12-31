@@ -24,8 +24,8 @@ namespace ShipBuilder
         public float Mass => MassOfOne * Size * Size * Size;
 
         /// <summary>The one on this mast, also if it is the game's own.</summary>
-        public static NestSpec On(MastSpec mast, IRigCatalog catalog) =>
-            mast.Nest ?? (mast.KeepFittings && catalog.HasNest(mast.Template) ? Along(mast, catalog.Mast(mast.Template)) : null);
+        public static NestSpec On(MastSpec mast, ShipLayout layout, IRigCatalog catalog) =>
+            mast.Nest ?? (mast.KeepFittings && catalog.HasNest(mast.Template, layout.Masts.Select(m => m.Template)) ? Along(mast, catalog.Mast(mast.Template)) : null);
 
         private static NestSpec Along(MastSpec mast, MastInfo stock)
         {
@@ -51,13 +51,30 @@ namespace ShipBuilder
     {
         private const int Jong = 70;
 
-        public static bool IsOn(Mast mast)
+        /// <summary>The nests round a mast, in the ship's frame. Masts that stand on each other may all have the same one.</summary>
+        /// <param name="own">It has one of its own.</param>
+        public static List<Vector3> Round(Mast mast, out bool own)
+        {
+            own = HasOwn(mast);
+            var ship = mast.GetComponentInParent<BoatRefs>();
+            return ship ? Loose(ship).Select(n => At(ship, n)).Where(at => IsRound(ship, mast, at)).ToList() : new List<Vector3>();
+        }
+
+        /// <summary>A nest belongs to the lowest of the masts that reach up to it.</summary>
+        public static bool Holds(Mast mast, Vector3 nest, IEnumerable<Mast> others)
+        {
+            const float above = 1.5f; // nests may stand a little above the masthead
+            var ship = mast.GetComponentInParent<BoatRefs>();
+            float Top(Mast m) => ship.transform.InverseTransformPoint(m.transform.position).y;
+            bool Reaches(Mast m) => IsRound(ship, m, nest) && Top(m) > nest.y - above;
+            return ship && Reaches(mast) && !others.Any(o => o && o != mast && o.GetComponentInParent<BoatRefs>() == ship && Reaches(o) && Top(o) < Top(mast) - 0.1f);
+        }
+
+        private static bool HasOwn(Mast mast)
         {
             if (mast.GetComponentsInChildren<Transform>(true).Any(t => t != mast.transform && t.name.StartsWith("crows_nest") && t.gameObject.activeSelf))
                 return true;
             var ship = mast.GetComponentInParent<BoatRefs>();
-            if (ship && Loose(ship).Any(n => IsRound(ship, mast, n)))
-                return true;
             if (!ship || !ship.boatModel || ship.GetComponent<SaveableObject>().sceneIndex != Jong)
                 return false;
             Transform nest = mast.name == "mast_main_1" ? ship.boatModel.Find("crows_nest_mid0") : mast.name == "mast_main_2" ? ship.boatModel.Find("crows_nest_mid1") : null;
@@ -78,13 +95,16 @@ namespace ShipBuilder
             return all.Where(t => !all.Any(o => o != t && t.IsChildOf(o))).ToList();
         }
 
-        public static bool IsRound(BoatRefs ship, Mast mast, Transform nest)
+        public static Vector3 At(BoatRefs ship, Transform nest)
         {
-            const float near = 1.2f, lowest = 4f;
-            // Some have their pivot on the keel.
+            const float lowest = 4f; // some have their pivot on the keel
             Vector3 at = ship.transform.InverseTransformPoint(nest.position);
-            if (at.y < lowest)
-                at = ship.transform.InverseTransformPoint(nest.GetComponentInChildren<MeshRenderer>().bounds.center);
+            return at.y > lowest ? at : ship.transform.InverseTransformPoint(nest.GetComponentInChildren<MeshRenderer>().bounds.center);
+        }
+
+        private static bool IsRound(BoatRefs ship, Mast mast, Vector3 at)
+        {
+            const float near = 1.2f;
             Vector3 off = at - ship.transform.InverseTransformPoint(mast.transform.position);
             return new Vector2(off.x, off.z).magnitude < near;
         }
@@ -182,17 +202,39 @@ namespace ShipBuilder
 
         public override void OnActivate()
         {
-            if (!Solid || GameState.currentBoat == null)
-                return;
+            if (!Solid || GameState.currentBoat == null || GameState.currentBoat.GetComponentInParent<BoatRefs>() != GetComponentInParent<BoatRefs>())
+                return; // the player walks on the copy of the ship they are on
             Transform player = Refs.ovrController.transform;
             float half = Refs.charController.height * 0.5f + 0.05f;
             if (!(Floor(player.position) is Vector3 floor))
                 return;
             bool inside = player.position.y - half > floor.y - 0.3f;
-            if (inside && Feet.Count == 0)
+            Vector3? goal = !inside ? floor : Feet.Count > 0 ? Feet.OrderBy(f => (f.position - player.position).sqrMagnitude).First().position : Deck(player.position);
+            if (goal == null)
                 return;
             PlayerClimb.ClickRatlines(); // holds one still for a moment
-            player.position = (inside ? Feet.OrderBy(f => (f.position - player.position).sqrMagnitude).First().position : floor) + Vector3.up * half;
+            player.position = goal.Value + Vector3.up * half;
+        }
+
+        /// <summary>Beside the mast, what lies open to the sky: neither the hold nor the water.</summary>
+        private Vector3? Deck(Vector3 near)
+        {
+            const float above = 0.05f, level = 0.3f, highest = 60f;
+            Transform walked = GetComponentInParent<BoatRefs>().walkCol, twin = Solid.parent;
+            var found = new List<Vector3>();
+            foreach (float away in new[] { 0.8f, 1.2f })
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 from = Solid.position + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * away;
+                    RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, highest, ~0, QueryTriggerInteraction.Ignore)
+                        .Where(h => h.collider.transform.IsChildOf(walked) && !h.collider.transform.IsChildOf(twin) && !h.collider.GetComponentInParent<Mast>()).OrderBy(h => h.distance).ToArray();
+                    if (hits.Length > 0 && hits[0].normal.y > 0.7f)
+                        found.Add(hits[0].point);
+                }
+            if (found.Count == 0)
+                return null;
+            float deck = found.Select(p => p.y).OrderBy(y => y).ElementAt(found.Count / 2);
+            return found.Where(p => Mathf.Abs(p.y - deck) < level).OrderBy(p => (p - near).sqrMagnitude).First() + Vector3.up * above;
         }
 
         /// <summary>The place on its floor nearest to this one.</summary>

@@ -104,7 +104,7 @@ namespace ShipBuilder
                 data.sails.AddRange(stock.sails);
             }
             if (Layout.FromStock)
-                data.sails.AddRange(Layout.Spars().SelectMany(m => m.Sails.Select(s => new SaveSailData
+                data.sails.AddRange(Layout.Spars().SelectMany(m => m.Sails.Where(s => HasSail(s.Prefab)).Select(s => new SaveSailData
                 {
                     prefabIndex = s.Prefab, mastIndex = m.Template.Slot, installHeight = s.Height / ((m as MastSpec)?.Scale ?? (m as SpritSpec)?.Scale ?? 1f), sailColor = s.Color,
                     minAngle = s.MinAngle, maxAngle = s.MaxAngle, health = 100f, scaleY = s.ScaleY, scaleZ = s.ScaleZ
@@ -285,6 +285,7 @@ namespace ShipBuilder
                     lines.Spec.MaxAngle = sail.maxAngle;
                     built.Spec.Sails.Add(lines.Spec);
                 }
+                built.Spec.Sails.AddRange(built.Missing);
                 WinchNeeds.Settle(built.Spec, catalog, Layout);
             }
             return Layout.ToJson();
@@ -343,8 +344,9 @@ namespace ShipBuilder
                     break;
             }
             // Shipyard Expansion's nests go with their masts, too.
+            Mast[] all = Layout.Masts.Select(m => m.Template.Find()).Where(m => m).ToArray();
             Mast[] kept = Layout.Masts.Where(m => m.KeepFittings).Select(m => m.Template.Find()).Where(m => m).ToArray();
-            List<GameObject> nests = StockNest.Loose(refs).Where(n => !n.GetComponentInParent<BuiltMast>() && !kept.Any(m => StockNest.IsRound(refs, m, n)))
+            List<GameObject> nests = StockNest.Loose(refs).Where(n => !n.GetComponentInParent<BuiltMast>() && !kept.Any(m => StockNest.Holds(m, StockNest.At(refs, n), all)))
                 .SelectMany(n => new[] { n, StockNest.Twin(refs, n) }).Where(t => t).Select(t => t.gameObject).ToList();
             return names.Count == 0 ? nests : new[] { refs.boatModel, WalkedCopy(refs) }.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
                 .Where(t => names.Contains(t.name)).Select(t => t.gameObject).Concat(nests).Distinct().ToList();
@@ -414,14 +416,12 @@ namespace ShipBuilder
             return mast;
         }
 
-        /// <summary>Where one comes down from a mast's nest: just inboard of its shrouds, or at its foot.</summary>
+        /// <summary>Where one comes down from a mast's nest: just inboard of its shrouds. Without any, the nest looks for the deck.</summary>
         private List<Transform> Feet(MastSpec spec, Transform twin)
         {
             const float inboard = 0.8f, above = 0.2f;
             List<Vector3> places = new[] { spec.Shrouds?.Port, spec.Shrouds?.Starboard }.Where(f => f != null && f.Count > 0)
                 .Select(f => new Vector3(Mathf.MoveTowards(f[0].x, 0f, inboard), f[0].y + above, f[0].z)).ToList();
-            if (places.Count == 0)
-                places.Add(spec.Foot + new Vector3(0f, 0.5f, -inboard));
             return places.Select(place =>
             {
                 Transform made = new GameObject("below the nest") { layer = twin.gameObject.layer }.transform;
@@ -458,7 +458,19 @@ namespace ShipBuilder
             Masts.Add(mast);
             mast.gameObject.SetActive(true);
             foreach (SailSpec sail in spec.Sails)
-                AddSail(mast, sail);
+                if (HasSail(sail.Prefab))
+                    AddSail(mast, sail);
+                else
+                {
+                    Debug.LogWarning($"[Ship Builder] {refs.name}: sail {sail.Prefab} on {spec.Name} left out, it isn't in the game");
+                    built.Missing.Add(sail);
+                }
+        }
+
+        internal static bool HasSail(int prefab)
+        {
+            GameObject[] all = PrefabsDirectory.instance.sails;
+            return prefab >= 0 && prefab < all.Length && all[prefab];
         }
 
         // ---- Stays ----
@@ -593,6 +605,7 @@ namespace ShipBuilder
             if (source && source.sharedMesh.isReadable)
             {
                 Mesh mesh = Instantiate(source.sharedMesh);
+                meshes.Add(mesh);
                 mesh.vertices = mesh.vertices.Select(v => turn * v * spec.Scale).ToArray();
                 mesh.RecalculateBounds();
                 var col = twin.AddComponent<MeshCollider>();

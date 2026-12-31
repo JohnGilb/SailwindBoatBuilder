@@ -108,6 +108,9 @@ namespace ShipBuilder
                 Debug.LogError($"[Ship Builder] {ship.name}: her rig failed, keeping her layout as it is: {e}");
                 Unread[index] = json;
                 RigReport.Note(ship.name + ": rig failed: " + e.Message);
+                // With half a rig the next save would keep only that half. She gets her bare stock masts until it can be read again.
+                Detach(data);
+                ship.GetComponent<SaveableBoatCustomization>().LoadData(data);
             }
         }
     }

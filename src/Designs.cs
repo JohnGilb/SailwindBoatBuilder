@@ -37,7 +37,7 @@ namespace ShipBuilder
         public static void Save(string folder, string name, string layout)
         {
             Directory.CreateDirectory(folder);
-            string file = File(folder, name), fresh = file + ".new";
+            string file = File(folder, Clean(name)), fresh = file + ".new";
             System.IO.File.WriteAllText(fresh, layout, new UTF8Encoding(false)); // so that a failure leaves the old one as it was
             if (System.IO.File.Exists(file))
                 System.IO.File.Delete(file);
@@ -59,6 +59,7 @@ namespace ShipBuilder
 
         public static void Delete(string folder, string name) => System.IO.File.Delete(File(folder, name));
 
-        private static string File(string folder, string name) => Path.Combine(folder, Clean(name) + ".json");
+        /// <param name="name">As the file is called: others may have named it.</param>
+        private static string File(string folder, string name) => Path.Combine(folder, name + ".json");
     }
 }

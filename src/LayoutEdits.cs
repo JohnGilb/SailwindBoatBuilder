@@ -53,9 +53,9 @@ namespace ShipBuilder
             MastInfo stock = catalog.Mast(mast.Template);
             var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale };
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
-                : Winches(layout).Where(w => IsOn(before, stock, w.Position)).ToList();
+                : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position)));
 
-            mast.Nest = NestSpec.On(mast, catalog); // the game's own is shaped for its place too
+            mast.Nest = NestSpec.On(mast, layout, catalog); // the game's own is shaped for its place too
             mast.Foot = foot;
             mast.Lean = lean;
             mast.Turn = turn;

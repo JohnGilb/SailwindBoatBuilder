@@ -26,9 +26,23 @@ namespace ShipBuilder.Tests
         [Test]
         public void AKeelsonIsNoDeck() => Assert.AreEqual(1f, WinchPlacer.Deck(new Keelson(), new Vector3(0f, -1.4f, 0f)), 0.001f);
 
+        [Test]
+        public void ADraggedMastLeavesTheWinchesItPasses()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("a", 0f), Make.Mast("b", 3f));
+            var own = new WinchSpec { Position = new Vector3(0.2f, 2f, 0f) };
+            var passed = new WinchSpec { Position = new Vector3(0.2f, 2f, 3f) };
+            layout.Masts[0].Sails.Add(new SailSpec { Prefab = Catalog.Gaff, Halyard = own });
+            layout.Masts[1].Sails.Add(new SailSpec { Prefab = Catalog.Gaff, Halyard = passed });
+            for (int i = 1; i <= 12; i++)
+                LayoutEdits.Place(layout, layout.Masts[0], new Catalog(), layout.Masts[0].Foot + new Vector3(0f, 0f, 0.5f), Vector3.zero, 0f, 1f);
+            Assert.AreEqual(6f, own.Position.z, 0.01f);
+            Assert.AreEqual(3f, passed.Position.z, 0.01f);
+        }
+
         private class WithNest : Catalog
         {
-            public override bool HasNest(MastRef template) => true;
+            public override bool HasNest(MastRef template, IEnumerable<MastRef> all) => true;
         }
 
         [Test]

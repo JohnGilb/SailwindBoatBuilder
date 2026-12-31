@@ -33,12 +33,12 @@ namespace ShipBuilder
             }
             Vector3 Moved(Vector3 point) => at + StayMath.Turned(new Vector3(0f, turn - wasTurn, 0f), point - was);
 
-            foreach (WinchSpec winch in LayoutEdits.Winches(layout).Where(w => IsOnIt(w.Position)).ToList())
+            foreach (WinchSpec winch in layout.CarriedBy(info.Key, () => LayoutEdits.Winches(layout).Where(w => IsOnIt(w.Position))))
             {
                 winch.Position = Moved(winch.Position);
                 winch.Angles.y += turn - wasTurn; // turned about the ship's up, which comes last in these angles
             }
-            foreach (PointSpec point in layout.Spars().SelectMany(s => s.Sails).Select(s => s.SheetPoint).Where(p => p != null && IsOnIt(p.At)).ToList())
+            foreach (PointSpec point in layout.CarriedBy(info.Key + " points", () => layout.Spars().SelectMany(s => s.Sails).Select(s => s.SheetPoint).Where(p => p != null && IsOnIt(p.At))))
                 point.At = Moved(point.At);
 
             layout.Fittings.RemoveAll(f => f.What == info.Key);
