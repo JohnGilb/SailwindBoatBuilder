@@ -46,7 +46,7 @@ namespace ShipBuilder
         private string noReport;
         private GameObject judged;
         private bool fit;
-        private GUIStyle solid, solidText, wrapped, bad, good, handle, small, badLine, noteLine;
+        private GUIStyle solid, solidText, wrapped, bad, good, handle, small, tabs, badLine, noteLine;
         private Texture2D dark;
 
         private float Scale => Mathf.Max(1f, Screen.height / 900f);
@@ -618,15 +618,21 @@ namespace ShipBuilder
                 return;
             }
             GUILayout.BeginHorizontal();
-            if (GUILayout.Toggle(tab == Tab.Masts, "Masts", GUI.skin.button)) tab = Tab.Masts;
-            if (GUILayout.Toggle(tab == Tab.Stays, "Stays", GUI.skin.button)) tab = Tab.Stays;
-            if (GUILayout.Toggle(tab == Tab.Sails, "Sails", GUI.skin.button)) tab = Tab.Sails;
-            if (GUILayout.Toggle(tab == Tab.Winches, "Winches", GUI.skin.button)) tab = Tab.Winches;
-            if (fittings.Count > 0 && GUILayout.Toggle(tab == Tab.Deck, "Deck", GUI.skin.button)) tab = Tab.Deck;
+            void Page(Tab page, string name)
+            {
+                if (GUILayout.Toggle(tab == page, name, tabs)) tab = page;
+            }
+            Page(Tab.Masts, "Masts");
+            Page(Tab.Stays, "Stays");
+            Page(Tab.Sails, "Sails");
+            Page(Tab.Winches, "Winches");
+            if (fittings.Count > 0)
+                Page(Tab.Deck, "Deck");
+            GUILayout.FlexibleSpace();
             GUI.enabled = Session.CanUndo;
-            if (GUILayout.Button("Undo", GUILayout.Width(52f))) Session.Undo();
+            if (GUILayout.Button("Undo", tabs)) Session.Undo();
             GUI.enabled = Session.CanRedo;
-            if (GUILayout.Button("Redo", GUILayout.Width(52f))) Session.Redo();
+            if (GUILayout.Button("Redo", tabs)) Session.Redo();
             GUI.enabled = true;
             GUILayout.EndHorizontal();
             Views();
@@ -1328,6 +1334,7 @@ namespace ShipBuilder
             solidText = new GUIStyle(GUI.skin.label) { normal = { background = dark, textColor = Color.white }, padding = new RectOffset(6, 6, 3, 3) };
             bad = new GUIStyle(wrapped) { normal = { textColor = new Color(1f, 0.55f, 0.45f) } };
             good = new GUIStyle(wrapped) { normal = { textColor = new Color(0.6f, 0.95f, 0.6f) } };
+            tabs = new GUIStyle(GUI.skin.button) { padding = new RectOffset(5, 5, 3, 3) };
             small = new GUIStyle(GUI.skin.button) { fontSize = 11, padding = new RectOffset(5, 5, 3, 3) };
             var lit = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
             lit.SetPixel(0, 0, new Color(1f, 1f, 1f, 0.12f));

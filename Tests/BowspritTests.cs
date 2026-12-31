@@ -11,6 +11,16 @@ namespace ShipBuilder.Tests
         private static string[] Errors(ShipLayout layout, IHull hull) => LayoutRules.Check(layout, Game, hull).Where(p => p.Error).Select(p => p.Text).ToArray();
 
         [Test]
+        public void OneThatWasNotedTwiceIsKeptOnce()
+        {
+            SpritSpec bare = Make.Bowsprit(), used = Make.Bowsprit(Make.Sail(Catalog.Square, 3f)), other = Make.Bowsprit();
+            other.Template = new MastRef { Name = "bowsprit", Slot = 5 };
+            ShipLayout layout = Make.Layout(bare, used, other);
+            LayoutUpgrade.DropDoubles(layout);
+            CollectionAssert.AreEqual(new[] { used, other }, layout.Bowsprits);
+        }
+
+        [Test]
         public void ItsSailGetsTheWinchesItsBuildersGaveIt()
         {
             SpritSpec sprit = Make.Bowsprit();

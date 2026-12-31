@@ -108,13 +108,13 @@ namespace ShipBuilder
             }
             float inside = 0f;
             // From the outside in, as there may be gaps in the deck.
-            for (float x = FurthestOut; x > 0f && inside == 0f; x -= 0.5f)
+            for (float x = FurthestOut; x > 0f && inside == 0f; x -= 0.25f)
                 if (At(x) != null)
                     inside = x;
             if (inside == 0f)
                 return null;
-            float outside = inside + 0.5f;
-            for (int i = 0; i < 4; i++)
+            float outside = inside + 0.25f;
+            for (int i = 0; i < 3; i++)
             {
                 float middle = (inside + outside) / 2f;
                 if (At(middle) != null) inside = middle; else outside = middle;

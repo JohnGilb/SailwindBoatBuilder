@@ -55,6 +55,15 @@ namespace ShipBuilder.Tests
         private static readonly Catalog Game = new Catalog();
 
         [Test]
+        public void ANewMastGoesInTheMiddleOfTheWidestGap()
+        {
+            // The deck reaches from -10 to 10.
+            Assert.AreEqual(0f, LayoutEdits.FreeSpot(Make.Layout(), new Hull(), -12f, 15f).z, 0.3f);
+            Assert.AreEqual(-4f, LayoutEdits.FreeSpot(Make.Layout(Make.Mast("m", 2f)), new Hull(), -12f, 15f).z, 0.3f);
+            Assert.AreEqual(6f, LayoutEdits.FreeSpot(Make.Layout(Make.Mast("m", 2f), Make.Mast("n", -4f)), new Hull(), -12f, 15f).z, 0.3f);
+        }
+
+        [Test]
         public void WinchOnAMastGoesWithIt()
         {
             SailSpec gaff = Make.Gaff();

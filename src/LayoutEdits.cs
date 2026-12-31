@@ -74,19 +74,17 @@ namespace ShipBuilder
         private static float? Nearest(List<float> surfaces, float y) =>
             surfaces.Count == 0 ? (float?)null : surfaces.OrderBy(s => Mathf.Abs(s - y)).First();
 
-        /// <summary>Where a new mast goes: on the centreline, on deck, as far from the others as can be.</summary>
+        /// <summary>Where a new mast goes: on the centreline, on deck, as far from the others and from the ends of the ship as can be.</summary>
         public static Vector3 FreeSpot(ShipLayout layout, IHull hull, float stern, float bow)
         {
-            float best = (stern + bow) / 2f, room = -1f;
-            for (float z = Mathf.Lerp(stern, bow, 0.15f); z <= Mathf.Lerp(stern, bow, 0.85f); z += 0.25f)
-            {
-                float away = layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).DefaultIfEmpty(100f - Mathf.Abs(z - (stern + bow) / 2f)).Min();
-                if (away > room && hull.Surfaces(0f, z).Count > 0)
-                {
-                    best = z;
-                    room = away;
-                }
-            }
+            const float step = 0.25f, broad = 0.7f; // to each side: the bow itself is no place for a mast
+            List<float> places = Enumerable.Range(0, Mathf.FloorToInt((bow - stern) / step) + 1).Select(i => stern + i * step).ToList();
+            List<float> deck = places.Where(z => new[] { 0f, broad, -broad }.All(x => hull.Surfaces(x, z).Count > 0)).ToList();
+            if (deck.Count == 0)
+                deck = places.Where(z => hull.Surfaces(0f, z).Count > 0).ToList();
+            float best = (stern + bow) / 2f;
+            if (deck.Count > 0)
+                best = deck.OrderByDescending(z => layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).Concat(new[] { z - deck[0], deck[deck.Count - 1] - z }).Min()).First();
             List<float> under = hull.Surfaces(0f, best);
             var foot = new Vector3(0f, under.Count > 0 ? under.Min() : 0f, best);
             foot.y = WinchPlacer.Deck(hull, foot);

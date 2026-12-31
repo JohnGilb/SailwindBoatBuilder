@@ -109,9 +109,12 @@ namespace ShipBuilder
             float wide = top ? box.extents.x : Mathf.Abs(look.x) * box.extents.z + Mathf.Abs(look.z) * box.extents.x;
             float high = top ? box.extents.z : box.extents.y;
             float deep = top ? box.extents.y : Mathf.Abs(look.x) * box.extents.x + Mathf.Abs(look.z) * box.extents.z;
-            float distance = deep + Mathf.Max(high / HalfHeight, wide / (HalfHeight * Camera.main.aspect * free)) * 1.08f;
-            return At(ship.TransformPoint(box.center), heading, pitch, Mathf.Min(distance, Farthest), free);
+            float distance = deep + Mathf.Max(high / (HalfHeight * AboveTheOrder), wide / (HalfHeight * Camera.main.aspect * free)) * 1.08f;
+            return At(ship.TransformPoint(box.center), heading, pitch, Mathf.Min(distance, Farthest), free, AboveTheOrder);
         }
+
+        /// <summary>The part of the screen's height above the yard's own papers.</summary>
+        private const float AboveTheOrder = 0.78f;
 
         /// <summary>
         /// Close to a part, from where the camera looks now. If something solid hides it from there, from the side that is
@@ -120,14 +123,16 @@ namespace ShipBuilder
         /// <param name="center">In the world, as the radius.</param>
         public static Pose Close(Vector3 center, float radius, float free, Hull hull)
         {
-            float distance = Mathf.Clamp(radius / (0.5f * HalfHeight * Mathf.Min(1f, Camera.main.aspect * free)), 1.5f, Farthest);
+            bool big = radius > 2.5f; // a mast, say
+            float above = big ? AboveTheOrder : 1f, share = big ? 0.9f : 0.5f;
+            float distance = Mathf.Clamp(radius / (share * HalfHeight * Mathf.Min(above, Camera.main.aspect * free)), 1.5f, Farthest);
             Pose start = flying ? to : now;
             IEnumerable<Pose> ways = from turn in new[] { 0f, 30f, -30f, 60f, -60f, 90f, -90f, 135f, -135f, 180f }
                 from pitch in new[] { start.Pitch, 15f, 40f, 70f }
                 orderby Mathf.Abs(turn) + Mathf.Abs(pitch - start.Pitch) * 1.2f
-                select At(center, start.Heading + turn, pitch, distance, free);
+                select At(center, start.Heading + turn, pitch, distance, free, above);
             // A big part can't be hidden by much, and things of its own would be in the way.
-            return radius > 2.5f ? ways.First() : ways.Cast<Pose?>().FirstOrDefault(w => InSight(w.Value)) ?? ways.First();
+            return big ? ways.First() : ways.Cast<Pose?>().FirstOrDefault(w => InSight(w.Value)) ?? ways.First();
 
             bool InSight(Pose view)
             {
@@ -137,11 +142,11 @@ namespace ShipBuilder
         }
 
         /// <summary>The pose that has a point in the middle of what the window leaves free.</summary>
-        private static Pose At(Vector3 center, float heading, float pitch, float distance, float free) => new Pose
+        private static Pose At(Vector3 center, float heading, float pitch, float distance, float free, float above = 1f) => new Pose
         {
             Heading = heading, Pitch = pitch, Distance = distance,
             Pivot = center + Quaternion.Euler(pitch, heading, 0f)
-                * new Vector3((1f - free) * distance * HalfHeight * Camera.main.aspect, -CloserYardCamera.Height(distance), 0f)
+                * new Vector3((1f - free) * distance * HalfHeight * Camera.main.aspect, -CloserYardCamera.Height(distance) - (1f - above) * distance * HalfHeight, 0f)
         };
 
         /// <summary>Of the view, one metre away.</summary>
