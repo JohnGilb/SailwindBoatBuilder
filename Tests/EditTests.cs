@@ -223,6 +223,21 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void ModelBelowAMastIsToldFromWhatElseHangsThere()
+        {
+            Bounds Down(float from, float to, float wide, float aside = 0f) => new Bounds(new Vector3(aside, 0f, (from + to) / 2f), new Vector3(wide, wide, from - to));
+            Assert.IsTrue(SparShape.IsAlong(Down(-0.8f, -9f, 1.3f), 7.6f)); // the Starling's topmast
+            Assert.IsTrue(SparShape.IsAlong(Down(0.1f, -23.2f, 0.5f), 17.6f)); // and her brig main mast
+            Assert.IsFalse(SparShape.IsAlong(Down(-2.6f, -20.9f, 6f), 17.6f)); // its shrouds
+            Assert.IsFalse(SparShape.IsAlong(Down(-1.2f, -9.3f, 1.5f), 17.6f)); // its top
+            Assert.IsFalse(SparShape.IsAlong(Down(0f, -20f, 0.3f, 2f), 17.6f)); // a ladder at the side
+            var fore = new Vector2(-21.6f, 0f);
+            Assert.IsTrue(SparShape.HasEnds(Down(0.1f, -21.7f, 4.5f), fore)); // her brig fore mast, with its crosstrees
+            Assert.IsFalse(SparShape.HasEnds(Down(-2.5f, -19.6f, 5f), fore)); // its shrouds
+            Assert.IsFalse(SparShape.HasEnds(Down(0f, -21.6f, 5f), Vector2.zero)); // no collider to tell by
+        }
+
+        [Test]
         public void LongerMastKeepsItsTopAndItsStays()
         {
             MastSpec mast = Make.Mast("m", 0f), other = Make.Mast("other", 4f);

@@ -81,7 +81,7 @@ namespace ShipBuilder
         private float? deepest;
 
         public float DeepestFoot => deepest ?? (deepest = ship.GetComponentsInChildren<Mast>(true)
-            .Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && m.GetComponent<MeshFilter>() && m.GetComponent<MeshFilter>().sharedMesh)
+            .Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && SparShape.Model(m.gameObject))
             .Select(m => ship.transform.InverseTransformPoint(m.transform.TransformPoint(Vector3.back * Rig.MastLength(m))).y)
             .DefaultIfEmpty(0f).Min()).Value;
 
@@ -178,7 +178,7 @@ namespace ShipBuilder
         {
             const float together = 0.4f, onMast = 0.6f;
             var found = new List<Vector3>();
-            Mast[] masts = ship.GetComponentsInChildren<Mast>(true).Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && m.GetComponent<MeshFilter>() && m.GetComponent<MeshFilter>().sharedMesh).ToArray();
+            Mast[] masts = ship.GetComponentsInChildren<Mast>(true).Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>() && SparShape.Model(m.gameObject)).ToArray();
             foreach (Mast stay in StockStays(ship).Where(m => !IsBetweenMasts(m) && FittingsAreThere(m)))
             {
                 StayMath.EndsOf(ship.transform, stay, out _, out Vector3 lower);
@@ -336,7 +336,7 @@ namespace ShipBuilder
                          .OrderBy(b => b.GetComponent<SaveableObject>().sceneIndex))
                 foreach (Mast mast in ship.GetComponentsInChildren<Mast>(true).Where(CanCopy))
                 {
-                    Mesh mesh = mast.GetComponent<MeshFilter>().sharedMesh;
+                    Mesh mesh = SparShape.Model(mast.gameObject).sharedMesh;
                     float scale = mast.transform.lossyScale.z;
                     if (seen.Add(mesh.name + Rig.MastLength(mast).ToString("0.0") + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
                         all.Add(new MastTemplate
@@ -349,8 +349,8 @@ namespace ShipBuilder
         }
 
         private static bool CanCopy(Mast mast) =>
-            Rig.IsUpright(mast) && !mast.GetComponent<BuiltMast>() && mast.walkColMast && mast.GetComponent<MeshFilter>()
-            && mast.GetComponent<MeshFilter>().sharedMesh && mast.GetComponent<MeshRenderer>() && mast.mastReefAtt != null && mast.mastReefAtt.Length > 0 && mast.mastReefAtt[0]
+            Rig.IsUpright(mast) && !mast.GetComponent<BuiltMast>() && mast.walkColMast && SparShape.Model(mast.gameObject) is MeshFilter model && model
+            && model.GetComponent<MeshRenderer>() && mast.mastReefAtt != null && mast.mastReefAtt.Length > 0 && mast.mastReefAtt[0]
             && mast.mastHeight > 0f;
     }
 }

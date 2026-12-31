@@ -601,7 +601,9 @@ namespace ShipBuilder
             twin.tag = template.walkColMast.tag;
 
             Quaternion turn = Quaternion.Euler(0f, 0f, spec.Turn);
-            var source = template.walkColMast.GetComponent<MeshCollider>();
+            // A topmast may share the one of the mast below it (the Starling's). That is of another shape, and has the other's shrouds.
+            bool shared = !template.GetComponent<MeshFilter>() && template.walkColMast.name != template.name;
+            MeshCollider source = shared ? null : template.walkColMast.GetComponent<MeshCollider>();
             if (source && source.sharedMesh.isReadable)
             {
                 Mesh mesh = Instantiate(source.sharedMesh);
@@ -625,7 +627,7 @@ namespace ShipBuilder
 
             // Its shrouds, if it stands where they fit. These may be scaled children: they are obstacles to the sails on the
             // stock mast too. The rings around a mast are left out, as a sail can't hang on it without touching them.
-            foreach (Transform fitting in template.walkColMast)
+            foreach (Transform fitting in shared ? new Transform[0] : template.walkColMast.Cast<Transform>())
             {
                 var shape = fitting.GetComponent<MeshCollider>();
                 if (!shape || fitting.GetComponentInChildren<ShipyardSailColChecker>(true)
@@ -689,6 +691,7 @@ namespace ShipBuilder
             // The parent is inactive, so nothing in the copy wakes up before it is stripped.
             GameObject copy = Instantiate(template.gameObject, parent);
             copy.name = "model";
+            MeshFilter pole = SparShape.Model(copy); // it may be a child, with crosstrees that reach as far as shrouds do
             foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
                          c => c is Sail || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
                 if (part)
@@ -699,7 +702,7 @@ namespace ShipBuilder
                     DestroyImmediate(script);
             if (!keepFittings)
                 foreach (MeshFilter fitting in copy.GetComponentsInChildren<MeshFilter>(true).ToList())
-                    if (fitting && fitting.transform != copy.transform && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))
+                    if (fitting && fitting.transform != copy.transform && fitting != pole && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))
                         DestroyImmediate(fitting.gameObject);
             copy.SetActive(true);
             return copy.transform;

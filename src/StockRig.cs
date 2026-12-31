@@ -13,7 +13,7 @@ namespace ShipBuilder
             ship.masts.Any(m => m && m.gameObject.activeSelf && !m.onlySquareSails && !m.GetComponent<BuiltMast>() && !HasMesh(m))
                 ? "her masts are made as part of her hull, so they can't be taken off or copied" : null;
 
-        private static bool HasMesh(Mast mast) => mast.GetComponent<MeshFilter>() && mast.GetComponent<MeshFilter>().sharedMesh;
+        private static bool HasMesh(Mast mast) => SparShape.Model(mast.gameObject);
 
         /// <param name="paid">Leave out sails that have just been ordered.</param>
         public static ShipLayout Capture(BoatRefs ship, bool paid = false)
