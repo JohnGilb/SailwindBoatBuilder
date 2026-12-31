@@ -22,12 +22,13 @@ namespace ShipBuilder
         // Aft first, then the sides; the quarters only when those are taken, as a thin mast has no room for all eight.
         private static readonly int[] Steps = { 4, 2, 6, 0, 3, 5, 1, 7 };
 
-        /// <returns>How many lines are still without a winch.</returns>
-        public static int PlaceRest(ShipLayout layout, IRigCatalog catalog, IHull hull)
+        /// <returns>How many of them are still without a winch.</returns>
+        /// <param name="which">Only these; all if null.</param>
+        public static int PlaceRest(ShipLayout layout, IRigCatalog catalog, IHull hull, System.Func<Need, bool> which = null)
         {
             int left = 0;
             foreach (KeyValuePair<SparSpec, List<Need>> spar in WinchNeeds.ByMast(layout, catalog))
-                foreach (Need need in spar.Value.Where(n => !n.Met))
+                foreach (Need need in spar.Value.Where(n => !n.Met && (which == null || which(n))))
                 {
                     if (need.Met) // placed with its partner
                         continue;

@@ -4,8 +4,16 @@ using UnityEngine;
 
 namespace ShipBuilder
 {
+    /// <summary>Kinds of problems that LayoutFixes may have a cure for.</summary>
+    public enum Fault
+    {
+        Other, NoWinch, WinchInMidAir, WinchOutOfReach, WinchesInOnePlace, SpareWinch, MastOffDeck, StayInMidAir, SailTooHigh, SailTooTall,
+        SailsOverlap, Name
+    }
+
     public class Problem
     {
+        public Fault Kind;
         /// <summary>The ship can't be finished like this. Otherwise it is only advice.</summary>
         public bool Error;
         public SparSpec Spar;
@@ -14,6 +22,8 @@ namespace ShipBuilder
         public SparSpec Other;
         /// <summary>The sails (SailSpec) and winches (WinchSpec) it is about. If there are none, it is about the masts or stays.</summary>
         public object[] Parts = new object[0];
+        /// <summary>Of NoWinch: the line that has none.</summary>
+        public WinchSpec.List Line;
 
         public string Whole => Text + (Other != null ? " " + Other.Name : "");
 
@@ -35,12 +45,15 @@ namespace ShipBuilder
         public static List<Problem> Check(ShipLayout layout, IRigCatalog catalog, IHull hull = null)
         {
             var found = new List<Problem>();
-            void Error(SparSpec spar, string text, params object[] parts) => found.Add(new Problem { Error = true, Spar = spar, Text = text, Parts = parts });
-            void Advice(SparSpec spar, string text) => found.Add(new Problem { Spar = spar, Text = text });
+            void Error(SparSpec spar, string text, params object[] parts) => Fail(Fault.Other, spar, text, parts);
+            void Fail(Fault kind, SparSpec spar, string text, params object[] parts) =>
+                found.Add(new Problem { Kind = kind, Error = true, Spar = spar, Text = text, Parts = parts });
+            void Advice(Fault kind, SparSpec spar, string text, params object[] parts) =>
+                found.Add(new Problem { Kind = kind, Spar = spar, Text = text, Parts = parts });
 
             List<SparSpec> spars = layout.Spars().ToList();
             foreach (IGrouping<string, SparSpec> same in spars.GroupBy(s => s.Name).Where(g => string.IsNullOrEmpty(g.Key) || g.Count() > 1))
-                Error(same.First(), string.IsNullOrEmpty(same.Key) ? "has no name" : "another part has the same name");
+                Fail(Fault.Name, same.Last(), string.IsNullOrEmpty(same.Key) ? "has no name" : "another part has the same name");
             foreach (IGrouping<int, SparSpec> same in spars.Where(s => s.Slot >= 0).GroupBy(s => s.Slot).Where(g => g.Count() > 1))
                 Error(same.First(), "shares its place in the game's list with " + same.Last().Name);
 
@@ -53,7 +66,7 @@ namespace ShipBuilder
                     if (catalog.Sail(sail.Prefab)?.Staysail == true)
                         Error(mast, catalog.Sail(sail.Prefab).Name + " belongs on a stay", sail);
                 if (hull != null && !Stands(mast))
-                    Error(mast, !hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "doesn't stand on the ship"
+                    Fail(Fault.MastOffDeck, mast, !hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "doesn't stand on the ship"
                         : mast.Foot.y < hull.DeepestFoot - FootReach ? "goes out through her bottom" : "stands in the air");
                 if (stock != null)
                     CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
@@ -82,7 +95,7 @@ namespace ShipBuilder
                     if (holds.Contains(Hold.NotFitted))
                         Error(stay, "one of its ends is on a part of the ship that isn't fitted now");
                     else if (holds.Contains(Hold.MidAir) && !stay.AsCame)
-                        Error(stay, "one of its ends hangs in mid-air");
+                        Fail(Fault.StayInMidAir, stay, "one of its ends hangs in mid-air");
                 }
                 foreach (StaySpec other in layout.Stays.Skip(layout.Stays.IndexOf(stay) + 1).Where(o => !o.AsCame || !stay.AsCame))
                     if (StayMath.Ends(layout, other, out Vector3 otherUpper, out Vector3 otherLower)
@@ -113,30 +126,31 @@ namespace ShipBuilder
                     if (need.Met)
                         winches.Add(new KeyValuePair<Need, WinchSpec>(need, need.Winch));
                     else
-                        Error(spar, $"{catalog.Sail(need.Sail.Prefab).Name} needs a winch for its {NameOf(need.Line)}", need.Sail);
+                        found.Add(new Problem
+                            { Kind = Fault.NoWinch, Error = true, Spar = spar, Text = $"{catalog.Sail(need.Sail.Prefab).Name} needs a winch for its {NameOf(need.Line)}", Parts = new object[] { need.Sail }, Line = need.Line });
                 }
                 int fitted = spar.Sails.Sum(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }.Count(w => w != null));
                 int spare = fitted - needs.Count(n => n.Met) - spar.Sails.Where(s => catalog.Sail(s.Prefab) == null)
                     .Sum(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }.Count(w => w != null));
                 if (spare > 0)
-                    Advice(spar, spare == 1 ? "a winch works nothing" : spare + " winches work nothing");
+                    Advice(Fault.SpareWinch, spar, spare == 1 ? "a winch works nothing" : spare + " winches work nothing");
             }
             for (int i = 0; i < winches.Count; i++)
                 for (int j = i + 1; j < winches.Count; j++)
                     if ((winches[i].Value.Position - winches[j].Value.Position).magnitude < WinchRoom)
-                        Error(winches[i].Key.Spar, $"two winches are in the same place ({NameOf(winches[i].Key.Line)}, {NameOf(winches[j].Key.Line)})", winches[i].Value, winches[j].Value);
+                        Fail(Fault.WinchesInOnePlace, winches[i].Key.Spar, $"two winches are in the same place ({NameOf(winches[i].Key.Line)}, {NameOf(winches[j].Key.Line)})", winches[i].Value, winches[j].Value);
             if (hull != null)
                 foreach (KeyValuePair<Need, WinchSpec> winch in winches)
                 {
                     string name = catalog.Sail(winch.Key.Sail.Prefab).Name + "'s " + NameOf(winch.Key.Line) + " winch ";
                     if (!hull.HoldsWinch(winch.Value.Position)
                         && !layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && LayoutEdits.IsOn(m, stock, winch.Value.Position)))
-                        Error(winch.Key.Spar, name + "hangs in mid-air", winch.Value);
+                        Fail(Fault.WinchInMidAir, winch.Key.Spar, name + "hangs in mid-air", winch.Value);
                     else if (!WinchSpots.InReach(hull, winch.Value.Position))
-                        Advice(winch.Key.Spar, name + "is out of reach");
+                        Advice(Fault.WinchOutOfReach, winch.Key.Spar, name + "is out of reach", winch.Value);
                 }
             if (spars.All(s => s.Sails.Count == 0))
-                Advice(null, "she has no sails");
+                Advice(Fault.Other, null, "she has no sails");
             return found;
 
             void CheckHeights(SparSpec spar, float band, float reach)
@@ -147,14 +161,14 @@ namespace ShipBuilder
                     if (info == null)
                         Error(spar, "sail " + sail.Prefab + " isn't in the game");
                     else if (sail.Height > band + Slack)
-                        Error(spar, info.Name + " is higher than the " + (spar is StaySpec ? "stay" : spar is SpritSpec ? "bowsprit" : "mast"), sail);
+                        Fail(Fault.SailTooHigh, spar, info.Name + " is higher than the " + (spar is StaySpec ? "stay" : spar is SpritSpec ? "bowsprit" : "mast"), sail);
                     else if (sail.Height - info.Height * sail.ScaleY < -Slack - reach)
-                        Error(spar, info.Name + " is too tall to hang there", sail);
+                        Fail(Fault.SailTooTall, spar, info.Name + " is too tall to hang there", sail);
                 }
                 for (int i = 0; i < spar.Sails.Count; i++)
                     for (int j = i + 1; j < spar.Sails.Count; j++)
                         if (Overlap(spar.Sails[i], spar.Sails[j], catalog))
-                            Error(spar, $"{catalog.Sail(spar.Sails[i].Prefab).Name} and {catalog.Sail(spar.Sails[j].Prefab).Name} overlap", spar.Sails[i], spar.Sails[j]);
+                            Fail(Fault.SailsOverlap, spar, $"{catalog.Sail(spar.Sails[i].Prefab).Name} and {catalog.Sail(spar.Sails[j].Prefab).Name} overlap", spar.Sails[i], spar.Sails[j]);
             }
 
             bool Stands(MastSpec mast) =>

@@ -13,7 +13,7 @@ namespace ShipBuilder
         /// <summary>How far outside a mast's surface a winch still counts as fixed to it.</summary>
         private const float WinchReach = 0.35f;
 
-        private const float Gap = 0.05f; // between sails; the game counts touching as overlapping
+        internal const float Gap = 0.05f; // between sails; the game counts touching as overlapping
 
         // ---- Masts ----
 
@@ -245,7 +245,7 @@ namespace ShipBuilder
             return sail;
         }
 
-        private static float Bottom(SailSpec sail, IRigCatalog catalog) =>
+        internal static float Bottom(SailSpec sail, IRigCatalog catalog) =>
             sail.Height - (catalog.Sail(sail.Prefab)?.Height ?? 0f) * sail.ScaleY;
 
         /// <summary>The heights the top of this sail may have.</summary>
