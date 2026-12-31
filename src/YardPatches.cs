@@ -95,6 +95,9 @@ namespace ShipBuilder
         private static readonly ConditionalWeakTable<ShipyardSailColChecker, HashSet<GameObject>> Hits =
             new ConditionalWeakTable<ShipyardSailColChecker, HashSet<GameObject>>();
 
+        /// <summary>The game's own outline needs the ship the player is on. We also check sails after loading, when there may be none.</summary>
+        private static bool Prefix() => GameState.currentShipyard && GameState.currentBoat;
+
         private static void Postfix(ShipyardSailColChecker __instance, GameObject obstructingObject) => Add(__instance, obstructingObject);
 
         internal static void Add(ShipyardSailColChecker checker, GameObject hit)

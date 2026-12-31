@@ -120,8 +120,7 @@ namespace ShipBuilder
         {
             bool top = look.y < -0.9f;
             float heading = Heading(ship, top ? Vector3.forward : look), pitch = top ? Steepest : 0f;
-            // The order lies on the left, as far from the middle of the screen as it is on any.
-            float paper = Mathf.Max(0f, 0.5f - 0.47f / Camera.main.aspect);
+            float paper = PaperEdge();
             // How far the box reaches sideways, up and towards us in that view.
             float wide = top ? box.extents.x : Mathf.Abs(look.x) * box.extents.z + Mathf.Abs(look.z) * box.extents.x;
             float high = top ? box.extents.z : box.extents.y;
@@ -173,6 +172,18 @@ namespace ShipBuilder
         }
 
         private static readonly RaycastHit[] Hits = new RaycastHit[32];
+
+        /// <summary>How far the yard's order reaches into the screen from the left, as a part of its width. Some mods move it.</summary>
+        private static float PaperEdge()
+        {
+            Renderer paper = ShipyardUI.instance ? ShipyardUI.instance.shipyardOrderText.transform.parent.GetComponentsInChildren<Renderer>().OrderByDescending(r => r.bounds.size.sqrMagnitude).FirstOrDefault() : null;
+            Camera draws = paper ? Camera.allCameras.FirstOrDefault(c => (c.cullingMask & 1 << paper.gameObject.layer) != 0) : null;
+            if (!draws)
+                return 0f;
+            Bounds box = paper.bounds;
+            float edge = new[] { -1f, 1f }.Max(x => new[] { -1f, 1f }.Max(z => draws.WorldToViewportPoint(box.center + new Vector3(box.extents.x * x, 0f, box.extents.z * z)).x));
+            return Mathf.Clamp(edge, 0f, 0.4f);
+        }
 
         /// <summary>The part of the screen's height above the yard's own papers.</summary>
         private const float AboveTheOrder = 0.78f;
