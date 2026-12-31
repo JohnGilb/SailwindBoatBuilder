@@ -85,7 +85,7 @@ namespace ShipBuilder
                     Error(mast, "its shrouds find no rail to be made fast to");
                 if (mast.Nest != null && stock != null && mast.Nest.Down > stock.Length * mast.Scale * NestLowest)
                     Error(mast, "its crow's nest is too low");
-                if (mast.Nest != null && mast.Shrouds?.Ratlines != true)
+                if (mast.Nest != null && mast.Shrouds?.Ratlines != true && !(mast.KeepFittings && stock?.Shrouds == true))
                     Advice(Fault.Other, mast, "its crow's nest has no rungs to climb up by");
                 if (stock != null)
                     CheckHeights(mast, stock.Band * mast.Scale, stock.Reach * mast.Scale);
