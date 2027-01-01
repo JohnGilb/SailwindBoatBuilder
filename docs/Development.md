@@ -43,7 +43,7 @@ Debug builds can replace a running one: build with `-p:BuildName=ShipBuilderL2`,
 | Key | Does |
 |---|---|
 | Numpad 1 | Puts you at the desk of the Gold Rock shipyard, from anywhere |
-| Numpad 2 | Brings the small dhow to its berth (go there first, so that the yard is loaded) |
+| Numpad 2 | Frees the mouse and lists every ship in the world. The one you pick is brought to the yard's berth, and bought if she isn't yours (what you can't pay is a gift). A ship already there is put out to sea, 1.5 km off |
 | Numpad 3 | Gives you 100,000 Al'Ankh Lions |
 
 They really change the running game, so a save keeps it. They are off until one switches on `Debug hotkeys` under `Playtest` in `BepInEx/config/com.zorkinian.shipbuilder.cfg`.
