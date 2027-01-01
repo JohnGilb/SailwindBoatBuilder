@@ -43,6 +43,8 @@ namespace ShipBuilder
         private WinchSpec.List line;
         private bool placing, swapping;
         private WinchSpec pointedWinch; // where the mouse would put it
+        private bool onPulley; // it isn't the line's winch that is selected, but its pulley
+        private PointSpec pointedPulley;
         private bool addingMast, addingStay, addingSail;
         private Anchor start, pointed; // of the stay being added: its first end, and what the mouse is on
         private SailCategory category = SailCategory.gaff;
@@ -106,7 +108,7 @@ namespace ShipBuilder
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
                 Session = new EditSession(yard);
             OverWindow = (Open ? window : launcher).Contains(Mouse);
-            PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
+            PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? pointedPulley?.At ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
             HasMouse = dragging != null || OverWindow || PointedAt != null || Open && pointed != null;
             if (!Open)
                 return;
@@ -167,6 +169,12 @@ namespace ShipBuilder
                 ghost.Show(new Offer { Thing = "shrouds", Spar = shroudsPointedAt, Generation = Session.Generation }, () => Session.PreviewShrouds(shroudsPointedAt));
             else if (Picking && start != null)
                 Follow(pointed != null, new Offer { Thing = "stay" }, Session.PreviewStay, shape => Session.PoseStay(shape, start, pointed));
+            else if (placing && onPulley)
+                Follow(pointedPulley != null, new Offer { Thing = "pulley", Generation = Session.Generation }, Session.PreviewPulley, shape =>
+                {
+                    Pulley.Stand(shape.transform, Session.Ship.transform, pointedPulley);
+                    return true;
+                });
             else if (placing && Chosen() is Need need)
             {
                 // The shape stays as long as the line does, and goes along with the mouse.
@@ -272,13 +280,14 @@ namespace ShipBuilder
                 return;
             }
             Need need = problem.Kind == Fault.NoWinch ? Needs().FirstOrDefault(n => n.Sail == part && n.Line == problem.Line)
-                : part is WinchSpec ? Needs().FirstOrDefault(n => n.Winch == problem.Parts.Last()) : null;
+                : part is WinchSpec ? Needs().FirstOrDefault(n => n.Winch == problem.Parts.Last())
+                : part is PointSpec ? Needs().FirstOrDefault(n => n.Line == WinchSpec.List.Middle && n.Sail.SheetPoint == part) : null;
             var focus = new List<object>(problem.Parts);
             if (need != null)
             {
                 tab = Tab.Winches;
-                PickLine(need);
-                placing = !need.Met;
+                PickLine(need, part is PointSpec);
+                placing = !need.Met && !onPulley;
                 if (placing)
                 {
                     // Where winches go: the lower part of its mast.
@@ -332,7 +341,7 @@ namespace ShipBuilder
             {
                 case Tab.Masts: return work.Masts.FirstOrDefault(m => m.Name == mastName);
                 case Tab.Stays: return work.Stays.FirstOrDefault(s => s.Name == stayName);
-                case Tab.Winches: return Chosen()?.Winch;
+                case Tab.Winches: return onPulley ? Chosen()?.Sail.SheetPoint : (object)Chosen()?.Winch;
                 case Tab.Deck: return fittings.FirstOrDefault(f => f.Key == fittingKey);
                 default:
                     SparSpec spar = work.Spars().FirstOrDefault(s => s.Name == sparName);
@@ -371,6 +380,8 @@ namespace ShipBuilder
             public string Spar, Label;
             public bool IsEnd, IsFrom;
             public Need Need;
+            /// <summary>Of the line: its pulley, not its winch.</summary>
+            public bool Pulley;
             public FittingInfo Fitting;
             /// <summary>In the ship's frame.</summary>
             public Vector3 At;
@@ -396,6 +407,8 @@ namespace ShipBuilder
                     number++;
                     if (need.Met)
                         yield return new Grip { Need = need, Label = number.ToString(), At = need.Winch.Position };
+                    if (need.Sail.SheetPoint != null && Session.TakesPulley(need))
+                        yield return new Grip { Need = need, Pulley = true, Label = number + "p", At = need.Sail.SheetPoint.At };
                 }
             }
             if (tab == Tab.Deck)
@@ -418,7 +431,7 @@ namespace ShipBuilder
             Grip best = null;
             float nearest = float.MaxValue;
             foreach (Grip grip in Grips())
-                if (OnScreen(grip.At, out Vector2 at) && HandleRect(at, grip.Need != null).Contains(mouse)
+                if (OnScreen(grip.At, out Vector2 at) && HandleRect(at, grip).Contains(mouse)
                     && (grip.Need == null ? 0f : (at - mouse).magnitude) < nearest) // winches crowd together
                 {
                     best = grip;
@@ -431,6 +444,14 @@ namespace ShipBuilder
         {
             float half = small ? 10f : 14f;
             return new Rect(at.x - half, at.y - half, half * 2f, half * 2f);
+        }
+
+        /// <summary>As wide as its label needs.</summary>
+        private static Rect HandleRect(Vector2 at, Grip grip)
+        {
+            Rect rect = HandleRect(at, grip.Need != null);
+            float more = Mathf.Max(0, grip.Label.Length - 2) * 8f;
+            return new Rect(rect.x - more / 2f, rect.y, rect.width + more, rect.height);
         }
 
         private bool OnScreen(Vector3 point, out Vector2 at)
@@ -455,7 +476,7 @@ namespace ShipBuilder
                 if (dragging != null)
                 {
                     if (dragging.Need != null)
-                        PickLine(dragging.Need);
+                        PickLine(dragging.Need, dragging.Pulley);
                     else if (dragging.Fitting != null)
                         fittingKey = dragging.Fitting.Key;
                     else if (tab == Tab.Masts)
@@ -479,7 +500,12 @@ namespace ShipBuilder
                 else if (moved || (Mouse - dragStart).magnitude > 4f)
                 {
                     moved = true;
-                    if (!OverCorner && Session.PickWinch(MouseRay, need, Snap) is WinchSpec winch)
+                    if (dragging.Pulley)
+                    {
+                        if (!OverCorner && Session.PickPulley(MouseRay, need, Snap) is PointSpec pulley)
+                            Session.Put(need, pulley);
+                    }
+                    else if (!OverCorner && Session.PickWinch(MouseRay, need, Snap) is WinchSpec winch)
                         Session.Put(need, winch);
                 }
                 return;
@@ -550,6 +576,15 @@ namespace ShipBuilder
                 StopPlacing();
                 return;
             }
+            if (onPulley)
+            {
+                pointedPulley = OverCorner || !Session.TakesPulley(need) ? null : Session.PickPulley(MouseRay, need, Snap);
+                if (pointedPulley == null || !Input.GetMouseButtonDown(0))
+                    return;
+                Session.Put(need, pointedPulley);
+                StopPlacing();
+                return;
+            }
             pointedWinch = OverCorner ? null : Session.PickWinch(MouseRay, need, Snap);
             if (pointedWinch == null || !Input.GetMouseButtonDown(0))
                 return;
@@ -565,15 +600,16 @@ namespace ShipBuilder
         {
             placing = swapping = false;
             pointedWinch = null;
+            pointedPulley = null;
         }
 
         private void DrawHandles()
         {
-            foreach (Grip grip in Grips().Reverse().OrderBy(g => g.Need != null && IsChosen(g.Need))) // the first ones on top, or the chosen winch
+            foreach (Grip grip in Grips().Reverse().OrderBy(g => g.Need != null && IsChosen(g))) // the first ones on top, or the chosen winch
                 if (OnScreen(grip.At, out Vector2 at))
                 {
-                    GUI.color = (grip.Need != null ? IsChosen(grip.Need) : grip.Fitting != null ? grip.Fitting.Key == fittingKey : grip.Spar == (tab == Tab.Masts ? mastName : stayName)) ? Color.yellow : Color.white;
-                    GUI.Label(HandleRect(at, grip.Need != null), grip.Label, handle);
+                    GUI.color = (grip.Need != null ? IsChosen(grip) : grip.Fitting != null ? grip.Fitting.Key == fittingKey : grip.Spar == (tab == Tab.Masts ? mastName : stayName)) ? Color.yellow : Color.white;
+                    GUI.Label(HandleRect(at, grip), grip.Label, handle);
                 }
             GUI.color = Color.yellow;
             if (placing && pointedWinch != null && OnScreen(pointedWinch.Position, out Vector2 spot))
@@ -581,6 +617,12 @@ namespace ShipBuilder
                 GUI.Label(HandleRect(spot, true), "o", handle);
                 GUI.color = Color.white;
                 GUI.Label(new Rect(spot.x + 14f, spot.y - 13f, 190f, 26f), Where(pointedWinch), solidText);
+            }
+            if (placing && pointedPulley != null && OnScreen(pointedPulley.At, out Vector2 turning))
+            {
+                GUI.Label(HandleRect(turning, true), "o", handle);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(turning.x + 14f, turning.y - 13f, 190f, 26f), Where(PulleySpots.AsWinch(pointedPulley)), solidText);
             }
             if (Picking)
             {
@@ -1279,9 +1321,12 @@ namespace ShipBuilder
 
         private bool IsChosen(Need need) => need.Spar.Name == lineSpar && need.Line == line && need.Spar.Sails.IndexOf(need.Sail) == lineSail;
 
+        private bool IsChosen(Grip grip) => grip.Pulley == onPulley && IsChosen(grip.Need);
+
         /// <summary>A click on a line or its winch. While swapping it is the other one.</summary>
-        private void PickLine(Need need)
+        private void PickLine(Need need, bool pulley = false)
         {
+            onPulley = pulley;
             Need old = Chosen();
             if (swapping && old != null && old.Met && need.Met && !IsChosen(need))
             {
@@ -1313,10 +1358,14 @@ namespace ShipBuilder
             }
             GUILayout.Space(6f);
             Need chosen = Chosen();
+            if (onPulley && !placing && chosen?.Sail.SheetPoint == null)
+                onPulley = false; // it was taken off
             if (number == 0)
                 GUILayout.Label("She has no sails, so she needs no winches.", wrapped);
             else if (chosen == null)
                 GUILayout.Label("Pick a line here, or drag its winch by its number on the ship.", wrapped);
+            else if (onPulley && Session.TakesPulley(chosen) && (placing || chosen.Sail.SheetPoint != null))
+                PulleyFields(chosen);
             else if (placing)
             {
                 GUILayout.Label("<b>Click where the winch goes</b>\n\nOn a mast, the deck, a rail or a wall. It snaps to eight places round a mast, to the "
@@ -1381,6 +1430,65 @@ namespace ShipBuilder
                 need.Sail.SetWinch(need.Line, null);
                 Session.Touch();
             }
+            PulleyLine(need);
+        }
+
+        /// <summary>On the winch of a sheet that can go through a pulley.</summary>
+        private void PulleyLine(Need need)
+        {
+            if (!Session.TakesPulley(need))
+                return;
+            GUILayout.Space(6f);
+            bool has = need.Sail.SheetPoint != null;
+            GUILayout.Label(has ? "Its sheet goes through a pulley." : "Its sheet runs straight from the sail to the winch.", wrapped);
+            if (!GUILayout.Button(has ? "Its pulley..." : "Put in a pulley..."))
+                return;
+            swapping = false;
+            onPulley = true;
+            placing = !has;
+        }
+
+        private void PulleyFields(Need need)
+        {
+            PointSpec pulley = need.Sail.SheetPoint;
+            if (placing)
+            {
+                GUILayout.Label("<b>Click where the pulley goes</b>\n\nOn the deck, a rail, a wall or a mast. It snaps to the centreline and lies straight; "
+                                + "hold Shift to go without.", wrapped);
+                if (GUILayout.Button("Back"))
+                {
+                    StopPlacing();
+                    onPulley = pulley != null;
+                }
+                return;
+            }
+            WinchSpec flat = PulleySpots.AsWinch(pulley);
+            GUILayout.Label("The pulley is " + Where(flat) + ". It only leads the rope: the sail works the same wherever it is.", wrapped);
+            Vector3 at = pulley.At;
+            if (Number("Fore and aft", ref at.z, Session.Stern - 2f, Session.Bow + 2f, 0.05f, "m")
+                | Number("Sideways", ref at.x, -Session.Beam - 1f, Session.Beam + 1f, 0.05f, "m"))
+                Put(StayMath.Turned(flat.Angles, Vector3.forward).y > 0.7f ? LayoutEdits.FollowDeck(Session.Hull, pulley.At, at.x, at.z) : at, flat.Angles);
+            else if (Number("Height", ref at.y, -2f, 15f, 0.05f, "m"))
+                Put(at, flat.Angles);
+            Vector3 angles = Signed(flat.Angles);
+            if (Number("Turn", ref angles.z, -180f, 180f, 45f, "°"))
+                Put(pulley.At, angles);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Place it anew..."))
+                placing = true;
+            if (Mathf.Abs(pulley.At.x) > 0.05f && GUILayout.Button("To the other side"))
+                Session.Put(need, PulleySpots.Mirror(pulley));
+            GUILayout.EndHorizontal();
+            if (GUILayout.Button("Take the pulley off"))
+            {
+                onPulley = false;
+                Session.Put(need, (PointSpec)null);
+            }
+            if (GUILayout.Button("Its winch..."))
+                onPulley = false;
+
+            void Put(Vector3 place, Vector3 facing) => Session.Put(need, new PointSpec(place) { Angles = facing, Placed = true });
         }
 
         private string Where(WinchSpec winch)

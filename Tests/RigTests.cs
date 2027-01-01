@@ -15,7 +15,7 @@ namespace ShipBuilder.Tests
         {
             switch (prefab)
             {
-                case Gaff: return new SailInfo { Name = "gaff", Price = 300f, Halyard = true, Middle = true, Gaff = true, Height = 5f };
+                case Gaff: return new SailInfo { Name = "gaff", Price = 300f, Halyard = true, Middle = true, Pulley = true, Gaff = true, Height = 5f };
                 case Square: return new SailInfo { Name = "square", Price = 200f, Halyard = true, Port = true, Starboard = true, Square = true, Low = true, Height = 3f };
                 case Jib: return new SailInfo { Name = "jib", Halyard = true, Port = true, Starboard = true, Staysail = true, Height = 6f };
                 default: return null;

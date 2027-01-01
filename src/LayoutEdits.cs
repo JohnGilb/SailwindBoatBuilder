@@ -48,13 +48,16 @@ namespace ShipBuilder
         /// Moves, leans, turns or scales a mast. The winches on it go along, whichever sails they work, and so do the points
         /// where halyards pass it. Its sails keep their size and their place along it. The masts that stand on it go along, too.
         /// </summary>
-        public static void Place(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale)
+        /// <param name="hull">For the pulleys on deck, which follow the mast. If null they stay.</param>
+        public static void Place(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, IHull hull = null)
         {
             var was = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Scale = mast.Scale };
             List<MastSpec> chain = layout.CarriedBy(mast.Name + " above", () => Above(layout, mast, catalog)).Where(layout.Masts.Contains).ToList();
             Dictionary<MastSpec, MastSpec> stood = chain.ToDictionary(m => m, m => new MastSpec { Foot = m.Foot, Lean = m.Lean });
-            var moved = new HashSet<WinchSpec>(); // where masts overlap a winch may count as on both
+            var moved = new HashSet<object>(); // where masts overlap a winch may count as on both
             PlaceOne(layout, mast, catalog, foot, lean, turn, scale, moved);
+            if (hull != null)
+                PulleySpots.Follow(layout, mast, was.Foot, catalog, hull);
             foreach (MastSpec above in chain)
             {
                 // Apart as their sides are, and as far up the lower one as before.
@@ -65,6 +68,8 @@ namespace ShipBuilder
                 else if (lean != was.Lean)
                     leans = (Quaternion.Euler(lean) * Quaternion.Inverse(Quaternion.Euler(was.Lean)) * Quaternion.Euler(leans)).eulerAngles;
                 PlaceOne(layout, above, catalog, foot + StayMath.Turned(lean, at), leans, above.Turn, above.Scale, moved);
+                if (hull != null)
+                    PulleySpots.Follow(layout, above, stood[above].Foot, catalog, hull);
             }
         }
 
@@ -79,13 +84,17 @@ namespace ShipBuilder
             return chain;
         }
 
-        private static void PlaceOne(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, HashSet<WinchSpec> moved)
+        private static void PlaceOne(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, HashSet<object> moved)
         {
             MastInfo stock = catalog.Mast(mast.Template);
             var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale };
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
                 : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position))).Where(w => !moved.Contains(w)).ToList();
-            moved.UnionWith(fixedToIt);
+            moved.UnionWith(fixedToIt.Cast<object>());
+            List<PointSpec> pulleys = stock == null ? new List<PointSpec>()
+                : layout.CarriedBy(mast.Name + " pulleys on it", () => layout.Spars().SelectMany(s => s.Sails).Select(s => s.SheetPoint)
+                    .Where(p => p != null && IsOn(before, stock, p.At))).Where(p => !moved.Contains(p)).ToList();
+            moved.UnionWith(pulleys.Cast<object>());
 
             mast.Nest = NestSpec.On(mast, layout, catalog); // the game's own is shaped for its place too
             mast.Foot = foot;
@@ -102,6 +111,25 @@ namespace ShipBuilder
                 mast.Nest.Down *= grown;
             }
             foreach (WinchSpec winch in fixedToIt)
+                Ride(winch);
+            foreach (PointSpec pulley in pulleys)
+            {
+                WinchSpec held = PulleySpots.AsWinch(pulley);
+                Ride(held);
+                PointSpec now = PulleySpots.At(held);
+                pulley.At = now.At;
+                pulley.Angles = now.Angles;
+                // The builders' own block is part of the mast, and goes with it.
+                pulley.Placed |= !mast.Sails.Any(s => s.SheetPoint == pulley);
+            }
+            foreach (SailSpec sail in mast.Sails)
+            {
+                Carry(sail.HalyardPoint, grown, turn - before.Turn);
+                Carry(sail.HalyardPoint2, grown, turn - before.Turn);
+                sail.Height *= grown;
+            }
+
+            void Ride(WinchSpec winch)
             {
                 // Out from the mast by the same gap, however thick it is now. Its model turns, but winches stay put on it.
                 Vector3 at = StayMath.OnMast(before, winch.Position) * before.Scale;
@@ -110,12 +138,6 @@ namespace ShipBuilder
                 winch.Position = foot + StayMath.Turned(lean, new Vector3(outward.x, at.y, outward.z));
                 Vector3 faces = StayMath.TurnedBack(before.Lean, StayMath.Turned(winch.Angles, Vector3.forward));
                 winch.Angles = Facing(StayMath.Turned(lean, faces), winch.Angles);
-            }
-            foreach (SailSpec sail in mast.Sails)
-            {
-                Carry(sail.HalyardPoint, grown, turn - before.Turn);
-                Carry(sail.HalyardPoint2, grown, turn - before.Turn);
-                sail.Height *= grown;
             }
         }
 

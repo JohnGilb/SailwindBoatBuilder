@@ -495,6 +495,8 @@ namespace ShipBuilder
         {
             if (part is WinchSpec winch)
                 return new[] { new Bounds(Ship.transform.TransformPoint(winch.Position), Vector3.one * 0.5f) };
+            if (part is PointSpec pulley)
+                return new[] { new Bounds(Ship.transform.TransformPoint(pulley.At), Vector3.one * 0.5f) };
             if (part is FittingInfo || part is FittingSpec)
                 return LooksOf(part).Select(r => r.bounds);
             return (part is SailSpec sail ? Looks(Hung(sail).Key) : part is SpritSpec sprit ? new Renderer[0] : Looks(MastOf((SparSpec)part))).Select(r => r.bounds)
@@ -609,6 +611,14 @@ namespace ShipBuilder
 
         public GameObject Preview(List<WinchSpec> winches) => rig.WinchGhost(winches);
 
+        public GameObject PreviewPulley()
+        {
+            GameObject shape = Pulley.Shape(Ship.transform);
+            shape.transform.SetParent(Ship.transform, false);
+            shape.SetActive(true);
+            return shape;
+        }
+
         public GameObject Preview(SparSpec spar, int prefab)
         {
             Mast mast = rig.Masts.FirstOrDefault(m => m.name == spar.Name);
@@ -714,6 +724,8 @@ namespace ShipBuilder
                     Follow(hung.Value.Middle, sail.Middle);
                     Follow(hung.Value.Port, sail.Port);
                     Follow(hung.Value.Starboard, sail.Starboard);
+                    if (hung.Value.SheetPoint && sail.SheetPoint != null)
+                        Pulley.Stand(hung.Value.SheetPoint, Ship.transform, sail.SheetPoint);
                 }
             }
         }
@@ -841,6 +853,24 @@ namespace ShipBuilder
             return model?.At(model.Position, LayoutEdits.Facing(Vector3.up));
         }
 
+        /// <summary>Its sheet can go through a pulley.</summary>
+        public bool TakesPulley(Need need) => need.Line == WinchSpec.List.Middle && Catalog.Sail(need.Sail.Prefab)?.Pulley == true;
+
+        /// <summary>Where its pulley would go if the mouse let go of it here, or null.</summary>
+        public PointSpec PickPulley(Ray mouse, Need need, bool snap)
+        {
+            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
+            Vector3? hull = Hull.Hit(from, way, out Vector3 normal);
+            return PulleySpots.Pick(Work, Catalog, from, way, hull, normal, need.Sail.SheetPoint, snap);
+        }
+
+        /// <param name="pulley">Null takes it off, so that the sheet runs straight to its winch.</param>
+        public void Put(Need need, PointSpec pulley)
+        {
+            need.Sail.SheetPoint = pulley;
+            Touch();
+        }
+
         public void Put(Need need, WinchSpec winch)
         {
             WinchSpots.Put(need.Sail, need.Line, winch, Pairs);
@@ -852,7 +882,7 @@ namespace ShipBuilder
 
         public void Place(MastSpec mast, Vector3 foot, Vector3 lean, float turn, float scale)
         {
-            LayoutEdits.Place(Work, mast, Catalog, foot, lean, turn, scale);
+            LayoutEdits.Place(Work, mast, Catalog, foot, lean, turn, scale, Hull);
             Touch();
         }
     }

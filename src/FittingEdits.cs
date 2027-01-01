@@ -56,7 +56,10 @@ namespace ShipBuilder
                 winch.Angles.y += turn - wasTurn; // turned about the ship's up, which comes last in these angles
             }
             foreach (PointSpec point in layout.CarriedBy(info.Key + " points", () => layout.Spars().SelectMany(s => s.Sails).Select(s => s.SheetPoint).Where(p => p != null && IsOnIt(p.At))))
+            {
                 point.At = Moved(point.At);
+                point.Angles.y += turn - wasTurn;
+            }
 
             layout.Fittings.RemoveAll(f => f.What == info.Key);
             if ((at - info.Home).magnitude > 0.001f || Mathf.Abs(turn) > 0.01f)

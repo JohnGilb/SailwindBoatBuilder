@@ -155,10 +155,13 @@ namespace ShipBuilder
                     HalyardPoint2 = mast.mastReefAttExtension != null && mast.mastReefAttExtension.Length > order && mast.mastReefAttExtension[order]
                         ? new PointSpec(OnMast(mast.mastReefAttExtension[order])) : null,
                     SheetPoint = lines.angleControllerMid && mast.midRopeAtt.Length > order && mast.midRopeAtt[order]
-                        ? new PointSpec(ship.InverseTransformPoint(mast.midRopeAtt[order].position)) : null
+                        ? SheetPoint(ship, mast.midRopeAtt[order]) : null
                 });
             }
         }
+
+        private static PointSpec SheetPoint(Transform ship, Transform point) => point.GetComponent<Pulley>() is Pulley moved && moved
+            ? new PointSpec(moved.Spec.At) { Angles = moved.Spec.Angles, Placed = true } : new PointSpec(ship.InverseTransformPoint(point.position));
 
         private static WinchSpec Capture(Transform ship, Mast mast, WinchSpec.List list, RopeController rope)
         {

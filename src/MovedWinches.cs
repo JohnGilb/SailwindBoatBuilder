@@ -17,6 +17,8 @@ namespace ShipBuilder
         public int Version = CurrentVersion;
         /// <summary>Mast, From and Index say which winch it is; the rest where it is now.</summary>
         public List<WinchSpec> Moved = new List<WinchSpec>();
+        /// <summary>The same for the pulleys of her sheets.</summary>
+        public List<PulleyMove> Pulleys = new List<PulleyMove>();
 
         public string ToJson()
         {
@@ -34,8 +36,29 @@ namespace ShipBuilder
                 moves = (WinchMoves)new DataContractJsonSerializer(typeof(WinchMoves)).ReadObject(stream);
             if (moves == null || moves.Version < 1 || moves.Version > CurrentVersion || moves.Moved == null)
                 throw new FormatException("unknown version " + moves?.Version);
+            moves.Pulleys = moves.Pulleys ?? new List<PulleyMove>(); // there were none at first
             return moves;
         }
+    }
+
+    public class PulleyMove
+    {
+        public MastRef Mast;
+        /// <summary>A sail's place on the mast. Sails that had the same pulley still have.</summary>
+        public int Index;
+        public PointSpec To;
+    }
+
+    /// <summary>The pulley of a sail's sheet, on a stock mast or on one of ours.</summary>
+    public class PulleyOnShip
+    {
+        public Mast Mast;
+        public int Index;
+        public Transform Point;
+        /// <summary>Of a sail of ours, else null.</summary>
+        internal BuiltMast.Lines Lines;
+
+        public bool Is(PulleyOnShip other) => other != null && other.Mast == Mast && other.Index == Index;
     }
 
     /// <summary>
@@ -106,6 +129,77 @@ namespace ShipBuilder
         {
             Move(ship, winch, place);
             TellCrew();
+        }
+
+        /// <summary>The pulleys of her sails that the sheets go through now.</summary>
+        public static List<PulleyOnShip> PulleysOf(BoatRefs ship)
+        {
+            var found = new List<PulleyOnShip>();
+            foreach (Mast mast in ship.GetComponentsInChildren<Mast>().Where(m => m.sails != null && m.midRopeAtt != null))
+            {
+                var built = mast.GetComponent<BuiltMast>();
+                foreach (GameObject sail in mast.sails.Where(s => s))
+                {
+                    int index = sail.GetComponent<Sail>().mastOrder;
+                    BuiltMast.Lines lines = null;
+                    if (!sail.GetComponent<SailConnections>().midRopeAttachment || index < 0 || index >= mast.midRopeAtt.Length || !mast.midRopeAtt[index]
+                        || built && (!built.BySail.TryGetValue(sail, out lines) || lines.Spec == null))
+                        continue;
+                    found.Add(new PulleyOnShip { Mast = mast, Index = index, Point = mast.midRopeAtt[index], Lines = lines });
+                }
+            }
+            return found;
+        }
+
+        /// <summary>A pulley as it is now.</summary>
+        public static PointSpec SpecOf(BoatRefs ship, PulleyOnShip pulley)
+        {
+            var moved = pulley.Point.GetComponent<Pulley>();
+            return moved ? moved.Spec : new PointSpec(ship.transform.InverseTransformPoint(pulley.Point.position));
+        }
+
+        /// <summary>Puts a pulley elsewhere on its ship, for good.</summary>
+        public static void Put(BoatRefs ship, PulleyOnShip pulley, PointSpec place)
+        {
+            if (pulley.Lines != null)
+            {
+                pulley.Lines.Spec.SheetPoint = place;
+                Pulley.On(pulley.Point, ship.transform, place);
+                Pulley.ShowBlocks(pulley.Mast, pulley.Mast.GetComponent<BuiltMast>().Spec);
+                return;
+            }
+            var moved = ship.GetComponent<MovedWinches>();
+            if (!moved)
+                moved = ship.gameObject.AddComponent<MovedWinches>();
+            if (moved.moves == null)
+                moved.moves = new WinchMoves();
+            moved.moves.Pulleys.RemoveAll(m => m.Mast.Find() is Mast mast && mast == pulley.Mast && m.Index < mast.midRopeAtt.Length && mast.midRopeAtt[m.Index] == pulley.Point);
+            moved.moves.Pulleys.Add(new PulleyMove { Mast = new MastRef(pulley.Mast), Index = pulley.Index, To = place });
+            MoveStock(ship, pulley.Mast, pulley.Point, place);
+        }
+
+        private static void MoveStock(BoatRefs ship, Mast mast, Transform point, PointSpec place)
+        {
+            if (!point.GetComponent<Pulley>())
+            {
+                // A new one below its mast, so that it is hidden with it. The old point may have a block, and other masts may use it.
+                Transform old = point;
+                point = new GameObject("moved sheet pulley").transform;
+                point.SetParent(mast.transform, false);
+                mast.midRopeAtt = mast.midRopeAtt.Select(p => p == old ? point : p).ToArray();
+                Pulley.HideBlock(ship, mast, old);
+            }
+            Pulley.On(point, ship.transform, place);
+            // As the game does when it joins a rope.
+            foreach (GameObject sail in (mast.sails ?? new List<GameObject>()).Where(s => s))
+            {
+                Transform rope = sail.GetComponent<SailConnections>().midRopeAttachment;
+                int index = sail.GetComponent<Sail>().mastOrder;
+                if (!rope || index < 0 || index >= mast.midRopeAtt.Length || mast.midRopeAtt[index] != point)
+                    continue;
+                rope.position = point.position;
+                rope.SetParent(point, true);
+            }
         }
 
         /// <summary>Virtual Crew keeps where its hands stand to work each winch. In a yard it notices changes by itself.</summary>
@@ -221,6 +315,18 @@ namespace ShipBuilder
                     MoveStock(ship, winch, place);
                     put++;
                 }
+                int pulleys = 0;
+                foreach (PulleyMove move in moves.Pulleys)
+                {
+                    Mast mast = move.Mast?.Find();
+                    if (!mast || move.To == null || !mast.transform.IsChildOf(ship.transform) || mast.midRopeAtt == null
+                        || move.Index < 0 || move.Index >= mast.midRopeAtt.Length || !mast.midRopeAtt[move.Index])
+                        continue;
+                    MoveStock(ship, mast, mast.midRopeAtt[move.Index], move.To);
+                    pulleys++;
+                }
+                if (moves.Pulleys.Count > 0)
+                    RigReport.Note($"{ship.name}: {pulleys} of {moves.Pulleys.Count} moved pulleys put back");
                 RigReport.Note($"{ship.name}: {put} of {moves.Moved.Count} moved winches put back");
             }
             catch (Exception e)

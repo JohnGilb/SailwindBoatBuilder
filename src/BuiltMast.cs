@@ -80,10 +80,16 @@ namespace ShipBuilder
                 bool square = sail.GetComponent<Sail>().squareSail;
                 if (square && squareBelow)
                     continue; // turns with the square below, and has no sheets
-                int slot = square ? 0 : i; // the game reads a square's sheets from the first slot, wherever it hangs
                 Lines turning = square && sheeted != null ? sheeted : lines;
-                if (turning.Port) port[slot] = turning.Port;
-                if (turning.Starboard) starboard[slot] = turning.Starboard;
+                if (turning.Port) port[i] = turning.Port;
+                if (turning.Starboard) starboard[i] = turning.Starboard;
+                if (square)
+                {
+                    // The game reads a square's sheets from the first slot, wherever it hangs; other mods from its own.
+                    // Lowland Craft joins them there, which on a mast with a gaff below would be the gaff's halyard winch.
+                    if (turning.Port) port[0] = turning.Port;
+                    if (turning.Starboard) starboard[0] = turning.Starboard;
+                }
                 squareBelow |= square;
             }
 

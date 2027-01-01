@@ -99,6 +99,14 @@ namespace ShipBuilder
                 case Fault.WinchOutOfReach:
                 case Fault.WinchesInOnePlace:
                     return MoveWinch(problem, copy, catalog, hull) ? "Move it" : null;
+                case Fault.PulleyInMidAir:
+                {
+                    int at = problem.Spar.Sails.FindIndex(s => s.SheetPoint == problem.Parts[0]);
+                    if (at < 0)
+                        return null;
+                    spar.Sails[at].SheetPoint = null;
+                    return "Take it off";
+                }
                 case Fault.SpareWinch:
                 {
                     List<Need> needs = WinchNeeds.Of(spar, catalog, copy);
@@ -114,7 +122,7 @@ namespace ShipBuilder
                     if (decks.Count == 0)
                         return null;
                     var foot = new Vector3(mast.Foot.x, decks.OrderBy(y => Mathf.Abs(y - mast.Foot.y)).First(), mast.Foot.z);
-                    LayoutEdits.Place(copy, mast, catalog, foot, mast.Lean, mast.Turn, mast.Scale);
+                    LayoutEdits.Place(copy, mast, catalog, foot, mast.Lean, mast.Turn, mast.Scale, hull);
                     return "Set it on the deck";
                 }
                 case Fault.StayInMidAir:

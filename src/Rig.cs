@@ -612,6 +612,7 @@ namespace ShipBuilder
                     Debug.LogWarning($"[Ship Builder] {refs.name}: sail {sail.Prefab} on {spec.Name} left out, it isn't in the game");
                     built.Missing.Add(sail);
                 }
+            Pulley.ShowBlocks(mast, spec);
         }
 
         internal static bool HasSail(int prefab)
@@ -840,7 +841,7 @@ namespace ShipBuilder
             copy.name = "model";
             MeshFilter pole = SparShape.Model(copy); // it may be a child, with crosstrees that reach as far as shrouds do
             foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
-                         c => c is Sail || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
+                         c => c is Sail || c is Pulley || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
                 if (part)
                     DestroyImmediate(part.gameObject);
             // The switchers move a rope's end between a mast and its topmast, and ours has neither.
@@ -1002,7 +1003,10 @@ namespace ShipBuilder
             if (spec.SheetPoint != null)
             {
                 lines.SheetPoint = Point(Home, "sheet point, " + mast.name, Vector3.zero);
-                lines.SheetPoint.position = refs.transform.TransformPoint(spec.SheetPoint.At);
+                if (spec.SheetPoint.Placed)
+                    Pulley.On(lines.SheetPoint, refs.transform, spec.SheetPoint);
+                else
+                    lines.SheetPoint.position = refs.transform.TransformPoint(spec.SheetPoint.At);
                 mounts.Add(lines.SheetPoint.gameObject);
             }
             if (built.Winches.Count == 0)
@@ -1023,6 +1027,8 @@ namespace ShipBuilder
             // the ropes again, or an upper square added before the lower one would keep the sheets.
             mast.UpdateControllerAttachments();
             spec.Look?.Apply(sail);
+            if (mast.onlyStaysails)
+                Luff.MakeFast(sail);
             if (!spec.Measured)
                 StartCoroutine(MeasureSwing(mast, sail, spec));
             return sail;

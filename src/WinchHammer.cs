@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -9,7 +10,7 @@ namespace ShipBuilder
     /// <summary>
     /// With a hammer in hand, a right click on a winch takes it up and one on the ship puts it down there, flat against
     /// whatever is there. A green shape shows where; it is red where there is no room. A key moves a sheet's winch opposite
-    /// the one on the other side.
+    /// the one on the other side. The pulleys that sheets go through are moved in the same way.
     /// </summary>
     public class WinchHammer : MonoBehaviour
     {
@@ -25,6 +26,8 @@ namespace ShipBuilder
         private BoatRefs ship;
         private WinchSpots.Mounts mounts;
         private WinchSpec was, spot;
+        private PulleyOnShip pulley, near; // the one taken up, and the one looked at
+        private PointSpec turning; // where it would go
         private bool blocked;
         private readonly Ghost ghost = new Ghost();
         private GameObject shape;
@@ -37,7 +40,7 @@ namespace ShipBuilder
         {
             instance = on.AddComponent<WinchHammer>();
             instance.allowed = config.Bind("Hammer", "Move winches", true,
-                "With a hammer in hand, right click a winch of your ship, then where it should go. Not in a shipyard, where the editor does it.");
+                "With a hammer in hand, right click a winch of your ship or the pulley of a sheet, then where it should go. Not in a shipyard, where the editor does it.");
             instance.mirrorKey = config.Bind("Hammer", "Move to mirror", KeyCode.Period,
                 "With a hammer in hand and looking at the winch of a sheet that comes in pairs: moves it right opposite the one on the other side.");
         }
@@ -61,7 +64,23 @@ namespace ShipBuilder
                     me.Take(winch, hammer);
                 return true;
             }
-            if (!me.carried || InTheWay(pointed))
+            if (me.near != null)
+            {
+                if (me.near.Is(me.pulley))
+                    me.LetGo();
+                else
+                    me.Take(me.near, hammer);
+                return true;
+            }
+            if (InTheWay(pointed))
+                return false;
+            if (me.pulley != null)
+            {
+                if (me.turning != null && !me.blocked)
+                    me.Place(me.pulley, me.turning, hammer);
+                return true;
+            }
+            if (!me.carried)
                 return false;
             if (me.spot != null && !me.blocked)
                 me.Place(me.carried, me.spot, hammer);
@@ -86,13 +105,32 @@ namespace ShipBuilder
             UISoundPlayer.instance.PlayUISound(UISounds.winchUnclick, 1f, 0.7f);
         }
 
+        private void Take(PulleyOnShip point, ShipItemHammer with)
+        {
+            LetGo();
+            var on = point.Mast.GetComponentInParent<BoatRefs>();
+            string why = WhyNot(on, "This pulley can't be moved.");
+            if (why != null)
+            {
+                NotificationUi.instance.ShowNotification(why);
+                return;
+            }
+            pulley = point;
+            hammer = with;
+            ship = on;
+            mounts = new WinchSpots.Mounts(on);
+            UISoundPlayer.instance.PlayUISound(UISounds.winchUnclick, 1f, 0.7f);
+        }
+
+        private static string WhyNot(BoatRefs ship, string never) => !ship || !Rig.CanHave(ship) ? never
+            : !ship.GetComponent<PurchasableBoat>() || !ship.GetComponent<PurchasableBoat>().isPurchased() ? "She isn't your ship." : null;
+
         private static string WhyNot(BoatRefs ship, GPButtonRopeWinch winch, out WinchSpec spec)
         {
             spec = null;
-            if (!ship || !Rig.CanHave(ship))
-                return "This winch can't be moved.";
-            if (!ship.GetComponent<PurchasableBoat>() || !ship.GetComponent<PurchasableBoat>().isPurchased())
-                return "She isn't your ship.";
+            string why = WhyNot(ship, "This winch can't be moved.");
+            if (why != null)
+                return why;
             spec = MovedWinches.SpecOf(ship, winch);
             return spec == null ? "Only the winches of sails can be moved." : null;
         }
@@ -104,6 +142,8 @@ namespace ShipBuilder
             ship = null;
             mounts = null;
             was = spot = null;
+            pulley = null;
+            turning = null;
             ghost.Clear();
             shape = null;
         }
@@ -111,17 +151,29 @@ namespace ShipBuilder
         private void Place(GPButtonRopeWinch winch, WinchSpec place, ShipItemHammer with)
         {
             var on = winch.GetComponentInParent<BoatRefs>();
+            Place("winch", $"{on.name}: {winch.name} moved with the hammer to {place.Position}", () => MovedWinches.Put(on, winch, place), with);
+        }
+
+        private void Place(PulleyOnShip point, PointSpec place, ShipItemHammer with)
+        {
+            var on = point.Mast.GetComponentInParent<BoatRefs>();
+            Place("pulley", $"{on.name}: pulley {point.Index} of {point.Mast.name} moved with the hammer to {place.At}", () => MovedWinches.Put(on, point, place), with);
+            pulleys = null;
+        }
+
+        private void Place(string what, string note, Action put, ShipItemHammer with)
+        {
             LetGo();
             try
             {
-                MovedWinches.Put(on, winch, place);
-                RigReport.Note($"{on.name}: {winch.name} moved with the hammer to {place.Position}");
+                put();
+                RigReport.Note(note);
             }
             catch (Exception e)
             {
-                Debug.LogError("[Ship Builder] can't move the winch: " + e);
-                RigReport.Note("FAILED to move a winch: " + e.Message);
-                NotificationUi.instance.ShowNotification("The winch couldn't be moved.");
+                Debug.LogError($"[Ship Builder] can't move the {what}: {e}");
+                RigReport.Note($"FAILED to move a {what}: {e.Message}");
+                NotificationUi.instance.ShowNotification($"The {what} couldn't be moved.");
                 return;
             }
             if (swung)
@@ -172,6 +224,64 @@ namespace ShipBuilder
             Place(winch, place, with);
         }
 
+        // ---- Pulleys ----
+
+        /// <summary>How far off the middle of a pulley one may look. They can't be pointed at as winches can, so we work it out.</summary>
+        private const float PulleySize = 0.13f;
+
+        private List<PulleyOnShip> pulleys;
+        private BoatRefs pulleysOf;
+        private float listAgain;
+        private readonly Ghost mark = new Ghost();
+
+        /// <summary>The pulley on the player's ship that they look at, or null.</summary>
+        /// <param name="pointed">What the game says they point at. It may lie behind the pulley, as a hatch does that it stands on.</param>
+        private PulleyOnShip PulleyAt(Transform eye, GoPointerButton pointed)
+        {
+            BoatRefs on = GameState.currentBoat ? GameState.currentBoat.GetComponentInParent<BoatRefs>() : null;
+            if (!on)
+                return null;
+            if (pulleys == null || on != pulleysOf || Time.unscaledTime > listAgain)
+            {
+                pulleys = MovedWinches.PulleysOf(on);
+                pulleysOf = on;
+                listAgain = Time.unscaledTime + 0.5f;
+            }
+            PulleyOnShip best = null;
+            float nearest = PulleySize;
+            foreach (PulleyOnShip each in pulleys.Where(p => p.Point))
+            {
+                Vector3 to = each.Point.position - eye.position;
+                float ahead = Vector3.Dot(to, eye.forward), beside = (to - eye.forward * ahead).magnitude;
+                if (ahead <= 0f || ahead > Reach || beside >= nearest)
+                    continue;
+                best = each;
+                nearest = beside;
+            }
+            if (best == null || !InTheWay(pointed))
+                return best;
+            float before = Vector3.Dot(best.Point.position - eye.position, eye.forward) - PulleySize;
+            return pointed.GetComponentsInChildren<Collider>().Any(c => c.Raycast(new Ray(eye.position, eye.forward), out _, before)) ? null : best;
+        }
+
+        /// <summary>A pulley has no outline to flash, so a green one lies over it.</summary>
+        private void Mark(PulleyOnShip point)
+        {
+            if (point == null || !point.Point)
+            {
+                mark.Clear();
+                return;
+            }
+            var on = point.Mast.GetComponentInParent<BoatRefs>();
+            mark.Show(point.Point, () => Pulley.Shape(on.transform));
+            if (!mark.Shape)
+                return;
+            PointSpec at = MovedWinches.SpecOf(on, point);
+            Pulley.Stand(mark.Shape.transform, on.transform, at.Placed ? at : new PointSpec(at.At) { Angles = LayoutEdits.Facing(Vector3.up) });
+            mark.Shape.transform.localScale = Vector3.one * 1.1f;
+            mark.Shape.SetActive(true);
+        }
+
         // ---- Every frame ----
 
         /// <summary>After the game has worked out what the player points at and holds, dealt with clicks and written its hints.</summary>
@@ -184,9 +294,11 @@ namespace ShipBuilder
             if (!me.allowed.Value || !hammer.sold || Busy)
             {
                 me.LetGo();
+                me.near = null;
+                me.Mark(null);
                 return;
             }
-            if (me.carried && me.hammer != hammer)
+            if (me.hammer && me.hammer != hammer || me.pulley != null && !me.pulley.Point)
                 me.LetGo();
             var winch = pointed as GPButtonRopeWinch;
             bool used = winch && (winch.IsStickyClicked() || winch.IsCliked());
@@ -201,12 +313,23 @@ namespace ShipBuilder
                 me.carried.FlashOutline(0.1f);
                 me.Aim(InTheWay(pointed) ? null : pointer.transform);
             }
+            // While a winch is being put somewhere, pulleys are only things on the deck.
+            me.near = me.carried || winch ? null : me.PulleyAt(pointer.transform, pointed);
+            if (me.pulley != null && !me.pulley.Is(me.near))
+                me.near = null;
+            me.Mark(me.pulley ?? me.near);
+            if (me.pulley != null)
+                me.AimPulley(me.near != null || winch || InTheWay(pointed) ? null : pointer.transform);
             if (!pointer.lookUI || !Settings.controlsTextEnabled || used)
                 return;
             if (winch && !me.movable)
                 return;
             if (winch)
                 Hints.OnWinch(pointer.lookUI, winch == me.carried ? "leave it here" : "move", opposite == null ? null : $"[{(me.mirrorKey.Value == KeyCode.Period ? "." : me.mirrorKey.Value.ToString())}] move to mirror");
+            else if (me.near != null)
+                Hints.OnSpot(pointer.lookUI, me.pulley != null ? "leave it here" : "move the pulley", null);
+            else if (me.turning != null)
+                Hints.OnSpot(pointer.lookUI, me.blocked ? null : "put the pulley here", "no room here");
             else if (me.spot != null)
                 Hints.OnSpot(pointer.lookUI, me.blocked ? null : "put the winch here", "no room here");
         }
@@ -239,6 +362,31 @@ namespace ShipBuilder
             shape.SetActive(true);
         }
 
+        private void AimPulley(Transform eye)
+        {
+            turning = null;
+            if (eye && ship)
+            {
+                Vector3 from = ship.transform.InverseTransformPoint(eye.position), way = ship.transform.InverseTransformDirection(eye.forward);
+                turning = PulleySpots.At(mounts.Pick(from, way, PulleySpots.AsWinch(MovedWinches.SpecOf(ship, pulley))));
+                if (turning != null && (turning.At - from).magnitude > Reach)
+                    turning = null;
+            }
+            if (turning == null)
+            {
+                if (shape)
+                    shape.SetActive(false);
+                return;
+            }
+            blocked = IsTaken(ship, null, PulleySpots.AsWinch(turning));
+            ghost.Show(pulley, () => shape = Pulley.Shape(ship.transform));
+            if (!shape)
+                return;
+            Pulley.Stand(shape.transform, ship.transform, turning);
+            Ghost.Dye(shape, !blocked);
+            shape.SetActive(true);
+        }
+
         private static bool IsTaken(BoatRefs ship, GPButtonRopeWinch moving, WinchSpec place)
         {
             Vector3 at = ship.transform.TransformPoint(place.Position);
@@ -251,6 +399,11 @@ namespace ShipBuilder
             // The hammer was put away, or the player is asleep or in a menu.
             if (hammer && (!hammer.held || Time.frameCount - seen > 2) || carried is object && !carried)
                 LetGo();
+            if (Time.frameCount - seen > 2)
+            {
+                near = null;
+                mark.Clear();
+            }
             Swing();
         }
 
@@ -272,7 +425,11 @@ namespace ShipBuilder
                 swung = null;
         }
 
-        private void OnDestroy() => LetGo();
+        private void OnDestroy()
+        {
+            LetGo();
+            mark.Clear();
+        }
 
         /// <summary>The game's own hints at what is pointed at: the last two lines belong to the left and right button.</summary>
         private static class Hints

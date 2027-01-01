@@ -24,10 +24,13 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
   whether it can carry a sail.
 - **Sails:** hang any sail the yard sells, and set its height, size and colour. Winches are fitted for you, unless you switch that off.
   A bowsprit takes square sails; have it fitted in the yard's own menu first.
-- **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair.
+- **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair. A gaff's sheet goes through a
+  pulley, marked with its line's number and a p, as in 2p: place and drag it in the same way. It only leads the rope, so the sail works
+  the same wherever it is. When you move a mast, its pulleys on deck go along.
 - **With a hammer, anywhere:** hold one (any hammer will do), right click a winch of your ship, and right click where it should go. A green shape shows
   how it will sit. Right click the winch again to leave it where it is. Looking at a sheet's winch, press `.` to move it right
-  opposite the one on the other side. This works on a stock rig too, without building her anew. The anchor's winch stays where it is. Without the mod, the winches of a stock rig are back in their old places.
+  opposite the one on the other side. This works on a stock rig too, without building her anew. The pulleys of sheets are moved in the same way. The anchor's winch stays where it is.
+  Without the mod, the winches and pulleys of a stock rig are back in their old places.
 - **The shipbuilder's hammer:** half as large again as a common one, and does all that one does. Every shipyard sells it, on the
   table with the yard's papers, by day. Without the mod it is a common hammer.
 - **Shrouds:** masts over 8 m need them, and get them by themselves. Set how many and where, and whether they have rungs to climb.

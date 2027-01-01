@@ -63,7 +63,8 @@ namespace ShipBuilder
             Plugin.Install(Plugin.Id);
             foreach (var rig in rigs)
             {
-                AccessTools.Method(oldRig, "TakeDown").Invoke(rig.Old, null);
+                MethodInfo down = AccessTools.Method(oldRig, "TakeDown");
+                down.Invoke(rig.Old, down.GetParameters().Select(p => p.DefaultValue).ToArray());
                 Rig.Build(rig.Ship, rig.Layout);
                 rig.Ship.GetComponent<Rig>().Stock = rig.Stock;
             }

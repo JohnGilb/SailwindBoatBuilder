@@ -10,6 +10,8 @@ namespace ShipBuilder
         public string Name;
         public bool Halyard, Middle, Port, Starboard;
         public bool Square, Staysail, Gaff;
+        /// <summary>Its sheet can go through a pulley on the way to the winch.</summary>
+        public bool Pulley;
         /// <summary>On a stock mast it may hang below the bottom of the sail band, where the mast allows it.</summary>
         public bool Low;
         /// <summary>From its top to its bottom at scale 1.</summary>
@@ -204,6 +206,7 @@ namespace ShipBuilder
                 Staysail = sail.category == SailCategory.staysail, Gaff = sail.category == SailCategory.gaff,
                 Halyard = lines.reefController, Middle = lines.angleControllerMid,
                 Port = lines.angleControllerLeft, Starboard = lines.angleControllerRight,
+                Pulley = lines.angleControllerMid && lines.midRopeAttachment,
                 Scale = sail.GetScaleY(), Height = sail.installHeight / sail.GetScaleY(), Price = sail.GetSailPrice()
             };
         }

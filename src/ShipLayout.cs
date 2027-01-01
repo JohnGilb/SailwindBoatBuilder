@@ -293,7 +293,7 @@ namespace ShipBuilder
         public WinchSpec Halyard, Middle, Port, Starboard;
         /// <summary>Where the halyard passes the mast, from the masthead in the mast's frame. Default: as on the stock mast.</summary>
         public PointSpec HalyardPoint, HalyardPoint2;
-        /// <summary>Where the middle sheet meets the deck. Default: at its winch.</summary>
+        /// <summary>The pulley in the ship's frame, where the middle sheet turns. Default: none, so that it runs to its winch.</summary>
         public PointSpec SheetPoint;
         public SailLook Look;
         /// <summary>
@@ -327,6 +327,10 @@ namespace ShipBuilder
     public class PointSpec
     {
         public Vector3 At;
+        /// <summary>Of a pulley: as a winch's. Its z axis points away from what it is mounted on.</summary>
+        public Vector3 Angles;
+        /// <summary>A pulley that was put here, so it needs a block of ours. Else it is where the ship's builders had it, with theirs.</summary>
+        public bool Placed;
 
         public PointSpec() { }
         public PointSpec(Vector3 at) { At = at; }

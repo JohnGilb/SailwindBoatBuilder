@@ -8,7 +8,7 @@ namespace ShipBuilder
     public enum Fault
     {
         Other, NoWinch, WinchInMidAir, WinchOutOfReach, WinchesInOnePlace, SpareWinch, MastOffDeck, StayInMidAir, SailTooHigh, SailTooTall,
-        SailsOverlap, Name, FittingOffDeck, NoShrouds
+        SailsOverlap, Name, FittingOffDeck, NoShrouds, PulleyInMidAir
     }
 
     public class Problem
@@ -168,6 +168,11 @@ namespace ShipBuilder
                     else if (!WinchSpots.InReach(hull, winch.Value.Position))
                         Advice(Fault.WinchOutOfReach, winch.Key.Spar, name + "is out of reach", winch.Value);
                 }
+            if (hull != null)
+                foreach (SparSpec spar in spars)
+                    foreach (SailSpec sail in spar.Sails.Where(s => s.SheetPoint?.Placed == true && catalog.Sail(s.Prefab)?.Pulley == true))
+                        if (!PulleySpots.IsHeld(layout, catalog, hull, sail.SheetPoint))
+                            Advice(Fault.PulleyInMidAir, spar, catalog.Sail(sail.Prefab).Name + "'s pulley hangs in mid-air", sail.SheetPoint);
             if (hull != null && layout.Fittings.Count + layout.Helms.Count > 0)
                 CheckFittings();
             if (spars.All(s => s.Sails.Count == 0))
