@@ -106,7 +106,7 @@ namespace ShipBuilder
             if (deck.Count == 0)
                 deck = places.Where(z => hull.Surfaces(0f, z).Count > 0).ToList();
             const float elbowRoom = 1.2f; // around a helm
-            List<float> clear = deck.Where(z => FittingEdits.All(layout, hull).All(f => Mathf.Abs(z - FittingEdits.At(layout, f).z) > f.Box.extents.z + elbowRoom)).ToList();
+            List<float> clear = deck.Where(z => FittingEdits.All(layout, hull).Where(f => f.IsWorked).All(f => Mathf.Abs(z - FittingEdits.At(layout, f).z) > f.Box.extents.z + elbowRoom)).ToList();
             float best = (stern + bow) / 2f;
             if (deck.Count > 0)
                 best = (clear.Count > 0 ? clear : deck).OrderByDescending(z => layout.Masts.Select(m => Mathf.Abs(m.Foot.z - z)).Concat(new[] { z - deck[0], deck[deck.Count - 1] - z }).Min()).First();

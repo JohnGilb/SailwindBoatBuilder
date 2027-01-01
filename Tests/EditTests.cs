@@ -32,6 +32,7 @@ namespace ShipBuilder.Tests
             { new FittingInfo { Key = "wheel", Name = "Helm", Home = new Vector3(0f, 1f, -3f), Box = new Bounds(new Vector3(0f, 1.6f, -3f), new Vector3(1f, 1.2f, 0.4f)) } };
 
         public List<float> Floors(float x, float z) => Surfaces(x, z);
+        public List<float> Bare(float x, float z) => Surfaces(x, z);
 
         /// <summary>The bowsprit has a halyard and a pair of sheets.</summary>
         public List<WinchSpec> WinchesOf(MastRef mast, Line line) => mast.Name != "bowsprit" || line == Line.Middle ? new List<WinchSpec>() : new List<WinchSpec>

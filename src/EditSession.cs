@@ -57,7 +57,7 @@ namespace ShipBuilder
         {
             float edge = 0f;
             for (float at = 0f; at < 40f; at += 0.5f)
-                if (Hull.Surfaces(way.x * at, way.z * at).Count > 0)
+                if (Hull.Bare(way.x * at, way.z * at).Count > 0)
                     edge = at;
             return way.x + way.z < 0f ? -edge : edge;
         }
@@ -537,9 +537,44 @@ namespace ShipBuilder
 
         public GameObject Preview(MastTemplate template)
         {
-            MastSpec mast = NewMast(ShipLayout.FromJson(Work.ToJson()), template);
-            return Rig.MastGhost(Ship, mast.Template, mast.Foot, mast.Scale);
+            ShipLayout copy = ShipLayout.FromJson(Work.ToJson());
+            MastSpec mast = NewMast(copy, template);
+            // With the shrouds it gets by itself. They come first: should that fail, no mast is left standing.
+            GameObject shrouds = FitShrouds && ShroudEdits.Required() && ShroudEdits.Lacks(copy, mast, Catalog, Hull) ? ShroudsOf(copy, mast) : null;
+            GameObject ghost = Rig.MastGhost(Ship, mast.Template, mast.Foot, mast.Scale);
+            if (shrouds && ghost)
+                shrouds.transform.SetParent(ghost.transform, true);
+            return ghost;
         }
+
+        /// <summary>The shrouds a mast would get. Null if there is nowhere to make them fast.</summary>
+        public GameObject PreviewShrouds(string mast)
+        {
+            ShipLayout copy = ShipLayout.FromJson(Work.ToJson());
+            return ShroudsOf(copy, copy.Masts.First(m => m.Name == mast));
+        }
+
+        private GameObject ShroudsOf(ShipLayout copy, MastSpec mast)
+        {
+            mast.Shrouds = ShroudEdits.For(copy, mast, Catalog, Hull);
+            return mast.Shrouds == null ? null : ShroudBuilder.Shape(Ship, mast, Catalog);
+        }
+
+        public GameObject PreviewStay() => Rig.StayGhost(Ship, new StaySpec().Radius);
+
+        /// <summary>Makes the preview of a stay run from one end to the other. False if there is nothing between them.</summary>
+        public bool PoseStay(GameObject ghost, Anchor from, Anchor to)
+        {
+            if (!StayMath.Ends(Work, new StaySpec { From = from, To = to }, out Vector3 upper, out Vector3 lower) || (upper - lower).magnitude < 0.1f)
+                return false;
+            Rig.PoseStay(Ship, ghost, upper, lower);
+            return true;
+        }
+
+        /// <summary>The winches that a click would put there: of a pair of sheets, both.</summary>
+        public List<WinchSpec> WinchesFor(Need need, WinchSpec winch) => WinchSpots.Pair(need.Sail, need.Line, winch, Pairs).Select(w => w.Value).ToList();
+
+        public GameObject Preview(List<WinchSpec> winches) => rig.WinchGhost(winches);
 
         public GameObject Preview(SparSpec spar, int prefab)
         {

@@ -88,23 +88,25 @@ namespace ShipBuilder
             .Select(m => ship.transform.InverseTransformPoint(m.transform.TransformPoint(Vector3.back * Rig.MastLength(m))).y)
             .DefaultIfEmpty(0f).Min()).Value;
 
-        public List<float> Surfaces(float x, float z) => Surfaces(x, z, null);
+        public List<float> Surfaces(float x, float z) => Surfaces(x, z, null, false);
+
+        public List<float> Bare(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship), false);
 
         public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
-            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump, Hub = f.Hub, Wheel = f.WheelNamed(null)?.name }).ToList();
+            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump, Racks = f.IsRacks, Cover = f.IsCover, Pieces = f.Pieces, Hub = f.Hub, Wheel = f.WheelNamed(null)?.name }).ToList();
 
-        public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship));
+        public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship), true);
 
-        internal List<float> FloorsWithout(float x, float z, DeckFitting fitting) => Surfaces(x, z, new List<DeckFitting> { fitting });
+        internal List<float> FloorsWithout(float x, float z, DeckFitting fitting) => Surfaces(x, z, new List<DeckFitting> { fitting }, true);
 
-        private List<float> Surfaces(float x, float z, List<DeckFitting> without)
+        private List<float> Surfaces(float x, float z, List<DeckFitting> without, bool all)
         {
             Vector3 from = ToWalk(new Vector3(x, Above, z)), down = (ToWalk(new Vector3(x, 0f, z)) - from).normalized;
             HashSet<Transform> masts = MastTwins();
             List<RaycastHit> hits = Physics.RaycastAll(from, down, Above + Below, ~0, QueryTriggerInteraction.Ignore)
                 .Where(h => IsShip(h.collider, masts) && (without == null || !without.Any(f => f.Owns(h.collider.transform)))).ToList();
             var surfaces = hits.Where(h => Vector3.Dot(h.normal, down) < -0.5f).Select(h => Above - h.distance).ToList();
-            if (without == null)
+            if (!all)
                 return surfaces;
             // Of each mesh that finds only the top. A hold is often one with the deck above it.
             const float below = 0.05f;

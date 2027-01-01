@@ -163,9 +163,37 @@ namespace ShipBuilder
                 ghost.Show(new Offer { Thing = mast, Generation = Session.Generation }, () => Session.Preview(mast));
             else if (tab == Tab.Sails && addingSail && hovered is int prefab && Session.Work.Spars().FirstOrDefault(s => s.Name == sparName) is SparSpec spar)
                 ghost.Show(new Offer { Thing = prefab, Spar = sparName, Generation = Session.Generation }, () => Session.Preview(spar, prefab));
+            else if (tab == Tab.Masts && !addingMast && shroudsPointedAt != null && !Session.Changing && Session.Work.Masts.Any(m => m.Name == shroudsPointedAt))
+                ghost.Show(new Offer { Thing = "shrouds", Spar = shroudsPointedAt, Generation = Session.Generation }, () => Session.PreviewShrouds(shroudsPointedAt));
+            else if (Picking && start != null)
+                Follow(pointed != null, new Offer { Thing = "stay" }, Session.PreviewStay, shape => Session.PoseStay(shape, start, pointed));
+            else if (placing && Chosen() is Need need)
+            {
+                // The shape stays as long as the line does, and goes along with the mouse.
+                List<WinchSpec> winches = pointedWinch == null ? null : Session.WinchesFor(need, pointedWinch);
+                Follow(winches != null, new Offer { Thing = need.Line, Spar = need.Spar.Name + " " + lineSail + (Session.Pairs ? " pair" : ""), Generation = Session.Generation },
+                    () => Session.Preview(winches), shape =>
+                    {
+                        Rig.PoseWinches(shape, winches);
+                        return true;
+                    });
+            }
             else
                 ghost.Clear();
         }
+
+        /// <summary>A shape that goes along with the mouse, and isn't there while that points at nothing.</summary>
+        private void Follow(bool there, Offer what, Func<GameObject> make, Func<GameObject, bool> pose)
+        {
+            if (there)
+                ghost.Show(what, make);
+            if (ghost.Shape)
+                ghost.Shape.SetActive(there && pose(ghost.Shape));
+        }
+
+        /// <summary>The mast for which the button to fit shrouds is under the mouse, or null.</summary>
+        private string shroudsPointedAt;
+        private Rect page; // the part of the window that scrolls
 
         /// <summary>A line in a list. While the mouse is on it, what it stands for is shown on the ship.</summary>
         private bool Offered(string text, object thing)
@@ -556,14 +584,9 @@ namespace ShipBuilder
             }
             if (Picking)
             {
-                Vector2 from = Vector2.zero, to = Vector2.zero;
-                bool begun = start != null && StayMath.PointOf(Session.Work, start, out Vector3 first) && OnScreen(first, out from);
-                bool over = pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 second) && OnScreen(second, out to);
-                if (begun && over)
-                    Line(from, to);
-                if (begun)
+                if (start != null && StayMath.PointOf(Session.Work, start, out Vector3 first) && OnScreen(first, out Vector2 from))
                     GUI.Label(HandleRect(from), "o", handle);
-                if (over)
+                if (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 second) && OnScreen(second, out Vector2 to))
                 {
                     GUI.Label(HandleRect(to), "o", handle);
                     GUI.color = Color.white;
@@ -571,14 +594,6 @@ namespace ShipBuilder
                 }
             }
             GUI.color = Color.white;
-        }
-
-        private static void Line(Vector2 from, Vector2 to)
-        {
-            Matrix4x4 was = GUI.matrix;
-            GUI.matrix = was * Matrix4x4.TRS(from, Quaternion.Euler(0f, 0f, Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg), Vector3.one);
-            GUI.DrawTexture(new Rect(0f, -1f, (to - from).magnitude, 2f), Texture2D.whiteTexture);
-            GUI.matrix = was;
         }
 
         // ---- Window ----
@@ -614,6 +629,8 @@ namespace ShipBuilder
 
         private void Contents()
         {
+            if (Event.current.type == EventType.Repaint)
+                shroudsPointedAt = null; // the button says so again if the mouse is still there
             GUILayout.BeginHorizontal();
             GUILayout.Label("<b>" + MastTemplate.NameOf(Session.Ship) + "</b>", heading);
             GUILayout.FlexibleSpace();
@@ -672,6 +689,8 @@ namespace ShipBuilder
             else
                 Winches();
             GUILayout.EndScrollView();
+            if (Event.current.type == EventType.Repaint)
+                page = GUILayoutUtility.GetLastRect();
             Footer();
         }
 
@@ -872,6 +891,13 @@ namespace ShipBuilder
             }
         }
 
+        /// <summary>The mouse is on something in the page that isn't scrolled out of it.</summary>
+        private bool OnPage(Rect place)
+        {
+            Vector2 mouse = Event.current.mousePosition;
+            return place.Contains(mouse) && mouse.y >= scroll.y && mouse.y < scroll.y + page.height;
+        }
+
         private bool shroudFields;
 
         private void Shrouds(MastSpec mast)
@@ -891,7 +917,10 @@ namespace ShipBuilder
             ShroudSpec shrouds = mast.Shrouds;
             if (shrouds == null)
             {
-                if (GUILayout.Button("Fit shrouds"))
+                bool taken = GUILayout.Button("Fit shrouds");
+                if (Event.current.type == EventType.Repaint && OnPage(GUILayoutUtility.GetLastRect()))
+                    shroudsPointedAt = mast.Name;
+                if (taken)
                 {
                     mast.Shrouds = ShroudEdits.For(Session.Work, mast, Session.Catalog, Session.Hull) ?? new ShroudSpec();
                     Session.Touch();
@@ -1388,6 +1417,8 @@ namespace ShipBuilder
             GUILayout.Space(6f);
             Vector3 at = FittingEdits.At(Session.Work, fitting);
             float turn = FittingEdits.Turn(Session.Work, fitting);
+            if (fitting.Racks)
+                GUILayout.Label("They move as one. Take cargo off them first: it stays where it is.", wrapped);
             if (Number("Fore and aft", ref at.z, Session.Stern, Session.Bow, 0.05f, "m") | Number("Sideways", ref at.x, -Session.Beam, Session.Beam, 0.05f, "m"))
                 Session.Move(fitting, at.x, at.z);
             if (Number("Height", ref at.y, -2f, 10f, 0.05f, "m"))
@@ -1402,7 +1433,12 @@ namespace ShipBuilder
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Centreline"))
                 Session.Move(fitting, 0f, at.z);
-            if (GUILayout.Button("On deck"))
+            if (fitting.Cover)
+            {
+                if (GUILayout.Button("At its old height"))
+                    Session.Place(fitting, new Vector3(at.x, fitting.Home.y, at.z), turn);
+            }
+            else if (GUILayout.Button("On deck"))
                 Session.Move(fitting, at.x, at.z);
             GUI.enabled = FittingEdits.SpecOf(Session.Work, fitting) != null;
             if (GUILayout.Button("Put it back"))

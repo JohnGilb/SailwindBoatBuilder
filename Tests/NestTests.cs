@@ -13,6 +13,7 @@ namespace ShipBuilder.Tests
             private readonly Hull hull = new Hull();
             public List<float> Surfaces(float x, float z) => Mathf.Abs(x) < 0.2f ? hull.Surfaces(x, z).Concat(new[] { -1.2f }).ToList() : hull.Surfaces(x, z);
             public List<float> Floors(float x, float z) => Surfaces(x, z);
+            public List<float> Bare(float x, float z) => Surfaces(x, z);
             public List<FittingInfo> Fittings() => new List<FittingInfo>();
             public Hold HoldAt(Vector3 point) => hull.HoldAt(point);
             public bool HoldsWinch(Vector3 point) => hull.HoldsWinch(point);

@@ -108,12 +108,20 @@ namespace ShipBuilder
         /// <summary>Gives a line its winch. With pair, the sheet on the other side gets one opposite.</summary>
         public static void Put(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair)
         {
-            sail.SetWinch(line, winch);
+            foreach (KeyValuePair<WinchSpec.List, WinchSpec> each in Pair(sail, line, winch, pair))
+                sail.SetWinch(each.Key, each.Value);
+        }
+
+        /// <summary>What Put gives to which line, without doing it.</summary>
+        public static List<KeyValuePair<WinchSpec.List, WinchSpec>> Pair(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair)
+        {
+            var given = new List<KeyValuePair<WinchSpec.List, WinchSpec>> { new KeyValuePair<WinchSpec.List, WinchSpec>(line, winch) };
             if (!pair || line != WinchSpec.List.Port && line != WinchSpec.List.Starboard)
-                return;
+                return given;
             WinchSpec.List other = line == WinchSpec.List.Port ? WinchSpec.List.Starboard : WinchSpec.List.Port;
             WinchSpec opposite = winch.Mirror();
-            sail.SetWinch(other, (sail.Winch(other) ?? winch).At(opposite.Position, opposite.Angles));
+            given.Add(new KeyValuePair<WinchSpec.List, WinchSpec>(other, (sail.Winch(other) ?? winch).At(opposite.Position, opposite.Angles)));
+            return given;
         }
 
         /// <summary>Two lines trade places. Each keeps the kind of winch it has.</summary>

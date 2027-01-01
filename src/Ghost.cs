@@ -13,6 +13,10 @@ namespace ShipBuilder
 
         private object shown;
         private GameObject shape;
+
+        /// <summary>What is shown, to be put in its place. May be null.</summary>
+        public GameObject Shape => shape ? shape : null;
+
         private int made = -1; // in which frame
 
         /// <summary>Shows it for one thing. Again for the same thing in the same rig it stays as it is.</summary>
@@ -50,6 +54,27 @@ namespace ShipBuilder
                 looks.receiveShadows = false;
                 looks.gameObject.layer = 0;
             }
+        }
+
+        /// <summary>Something with this mesh alone, in green. The mesh goes when it does.</summary>
+        public static GameObject Of(Mesh mesh, Transform parent)
+        {
+            var made = new GameObject("ship builder preview");
+            made.SetActive(false);
+            made.transform.SetParent(parent, false);
+            made.AddComponent<MeshFilter>().sharedMesh = mesh;
+            made.AddComponent<MeshRenderer>();
+            Paint(made);
+            made.AddComponent<Owner>().Mesh = mesh;
+            made.SetActive(true);
+            return made;
+        }
+
+        private class Owner : MonoBehaviour
+        {
+            public Mesh Mesh;
+
+            private void OnDestroy() => Destroy(Mesh);
         }
 
         /// <summary>A shape of a winch, at its size and as its mount has it. Not switched on yet.</summary>

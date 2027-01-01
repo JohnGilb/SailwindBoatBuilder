@@ -108,7 +108,7 @@ namespace ShipBuilder
         {
             float? At(float x)
             {
-                List<float> there = hull.Surfaces(side * x, z).Where(y => y > deck - LowestRail && y < deck + HighestRail).ToList();
+                List<float> there = hull.Bare(side * x, z).Where(y => y > deck - LowestRail && y < deck + HighestRail).ToList();
                 return there.Count == 0 ? (float?)null : there.Max();
             }
             float inside = 0f;

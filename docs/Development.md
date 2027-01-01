@@ -15,9 +15,11 @@
 - `WinchHammer` moves winches outside the yard, with a hammer in hand. `MovedWinches` puts them there: on a rig of ours it changes
   the layout, on a stock rig it moves the game's own winch and saves that by ship.
 - `Bill` compares the rig with the one she came in with, and adds the difference to the yard's order. `Designs` keeps layouts in files.
-- `DeckFitting` moves the ship's own helms and pumps; `FittingEdits` has their rules.
+- `DeckFitting` moves the ship's own helms, pumps, cargo racks and covers; `FittingEdits` has their rules. Racks and covers are parts
+  one orders, known by their names (`...rack`, `...cover`), and the game itself names their shape in the walked copy.
 - `HelmSpec` is a helm that was added, `HelmEdits` finds its place and has its rules, and `HelmBuilder` copies it from one of the
   ship's own. `AddedHelm` on its wheel keeps the wheels from working against each other.
+- `Ghost` is the green shape of what isn't there yet; `EditorWindow.ShowGhost` says what it is for.
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.
 - `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
   in that mod's repository: change it there and copy it over.

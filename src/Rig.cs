@@ -843,6 +843,41 @@ namespace ShipBuilder
             return holder;
         }
 
+        /// <summary>Winches like these, in green. PoseWinches puts them in their places.</summary>
+        internal GameObject WinchGhost(IEnumerable<WinchSpec> winches)
+        {
+            GameObject holder = Holder(refs.transform);
+            foreach (WinchSpec winch in winches)
+            {
+                GameObject shape = Ghost.Of(StockWinch(winch));
+                shape.transform.SetParent(holder.transform, false);
+                shape.SetActive(true);
+            }
+            holder.SetActive(true);
+            return holder;
+        }
+
+        internal static void PoseWinches(GameObject ghost, IList<WinchSpec> winches)
+        {
+            for (int i = 0; i < winches.Count; i++)
+            {
+                Transform shape = ghost.transform.GetChild(i);
+                shape.localPosition = winches[i].Position;
+                shape.localRotation = Quaternion.Euler(winches[i].Angles);
+            }
+        }
+
+        private const float GhostStay = 10f;
+
+        /// <summary>A stay in green. PoseStay makes it run where it should.</summary>
+        internal static GameObject StayGhost(BoatRefs ship, float radius) => Ghost.Of(StayMesh.Make(GhostStay, radius), ship.transform);
+
+        internal static void PoseStay(BoatRefs ship, GameObject ghost, Vector3 upper, Vector3 lower)
+        {
+            ghost.transform.SetPositionAndRotation(ship.transform.TransformPoint(upper), AlongStay(ship.transform, upper, lower));
+            ghost.transform.localScale = new Vector3(1f, 1f, (upper - lower).magnitude / GhostStay);
+        }
+
         private static GameObject Holder(Transform parent)
         {
             var holder = new GameObject("ship builder preview");
@@ -931,10 +966,9 @@ namespace ShipBuilder
 
         // ---- Winches ----
 
-        private GPButtonRopeWinch AddWinch(BuiltMast mast, WinchSpec spec, string line)
+        /// <summary>The winch to copy.</summary>
+        private GPButtonRopeWinch StockWinch(WinchSpec spec)
         {
-            if (spec == null)
-                return null;
             Mast source = spec.Mast.Find();
             GPButtonRopeWinch[] list = source ? WinchSpec.ListOf(source, spec.From) : new GPButtonRopeWinch[0];
             if (spec.Index >= list.Length)
@@ -943,7 +977,14 @@ namespace ShipBuilder
                 Debug.LogWarning($"[Ship Builder] {refs.name}: no winch {spec.From} {spec.Index} on {spec.Mast.Name}, using another");
                 list = reference.reefWinch;
             }
-            GPButtonRopeWinch template = list[Mathf.Min(spec.Index, list.Length - 1)];
+            return list[Mathf.Min(spec.Index, list.Length - 1)];
+        }
+
+        private GPButtonRopeWinch AddWinch(BuiltMast mast, WinchSpec spec, string line)
+        {
+            if (spec == null)
+                return null;
+            GPButtonRopeWinch template = StockWinch(spec);
 
             // A winch turns by its own local angles, so the mount carries the way it faces.
             var mount = new GameObject("winch mount, " + mast.name + " " + line);
