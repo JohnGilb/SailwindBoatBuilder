@@ -185,18 +185,27 @@ namespace ShipBuilder
                         continue;
                     void Wrong(bool error, Fault kind, string text) =>
                         found.Add(new Problem { Kind = kind, Error = error, Fitting = spec, Text = info.Name + " " + text });
+                    bool many = info.Name.EndsWith("s");
+                    string stand = many ? "stand" : "stands", are = many ? "are" : "is";
                     List<float> floors = hull.Floors(spec.At.x, spec.At.z);
                     if (floors.Count == 0)
-                        Wrong(true, Fault.Other, "isn't on the ship");
+                        Wrong(true, Fault.Other, are + "n't on the ship");
+                    else if (info.Cover)
+                    {
+                        if (FittingEdits.HangsTooHigh(info, hull, spec.At, spec.Turn))
+                            Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? "hangs in mid-air" : "is below everything");
+                    }
                     else if (!floors.Any(y => Mathf.Abs(y - spec.At.y) <= FloorReach))
-                        Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? "stands in the air" : "is below everything");
-                    else if (!FittingEdits.RoomToStand(spec, info, hull))
+                        Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? stand + " in the air" : are + " below everything");
+                    else if (info.IsWorked && !FittingEdits.RoomToStand(spec, info, hull))
                         Wrong(true, Fault.Other, info.Pump ? "has no room to stand at it" : "has no room behind it to stand at");
+                    else if (FittingEdits.ReachesOut(spec, info, hull))
+                        Wrong(false, Fault.Other, many ? "reach out through the hull" : "reaches out through the hull");
                     if (FittingEdits.InTheWay(layout, spec, info, fittings) is FittingInfo other)
-                        Wrong(true, Fault.Other, "stands in the " + other.Name.ToLowerInvariant());
+                        Wrong(true, Fault.Other, stand + " in the " + other.Name.ToLowerInvariant());
                     foreach (MastSpec mast in layout.Masts)
                         if (catalog.Mast(mast.Template) is MastInfo stock && FittingEdits.Hits(spec, info, mast, stock))
-                            found.Add(new Problem { Error = true, Fitting = spec, Text = info.Name + " stands in", Other = mast });
+                            found.Add(new Problem { Error = !info.Racks, Fitting = spec, Text = info.Name + " " + stand + " in", Other = mast }); // her builders put a mizzen through the brig's racks
                 }
             }
 

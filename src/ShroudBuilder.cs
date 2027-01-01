@@ -17,17 +17,43 @@ namespace ShipBuilder
         public static void Build(BoatRefs ship, MastSpec mast, Transform spar, Transform walked, Vector3 shipInWalk, Quaternion turnInWalk, IRigCatalog catalog, List<Mesh> made)
         {
             ShroudSpec spec = mast.Shrouds;
-            Vector3 top = ShroudEdits.Top(mast, spec, catalog);
-            float radius = (catalog.Mast(mast.Template)?.Radius ?? 0.1f) * mast.Scale;
             Material rope = Rope(ship);
-            // Up to where one can take hold of the nest.
-            float belowNest = mast.Nest == null ? float.MaxValue
-                : ShroudEdits.Top(mast, new ShroudSpec { Down = mast.Nest.Down }, catalog).y - 0.4f;
+            Place(NewObject("shrouds", spar, Ropes(mast, catalog).Make("shrouds", made), rope), ship);
+            if (spec.Ratlines)
+                foreach (List<Vector3> feet in Sides(spec).Where(f => f.Count > 1))
+                    Ratlines(ship, Head(mast, feet, catalog), feet, Mathf.Sign(feet[0].x), spar, walked, shipInWalk, turnInWalk, rope, spec.Radius, Limit(mast, catalog), made);
+        }
+
+        /// <summary>What there is to see of a mast's shrouds, as a shape in green.</summary>
+        public static GameObject Shape(BoatRefs ship, MastSpec mast, IRigCatalog catalog)
+        {
+            Tubes all = Ropes(mast, catalog);
+            if (mast.Shrouds.Ratlines)
+                foreach (List<Vector3> feet in Sides(mast.Shrouds).Where(f => f.Count > 1))
+                    Rungs(all, Head(mast, feet, catalog), feet, mast.Shrouds.Radius, Limit(mast, catalog), out _, out _);
+            return Ghost.Of(all.Make("shrouds", new List<Mesh>()), ship.transform);
+        }
+
+        private static IEnumerable<List<Vector3>> Sides(ShroudSpec spec) => new[] { spec.Port, spec.Starboard }.Where(f => f != null && f.Count > 0);
+
+        private static float Radius(MastSpec mast, IRigCatalog catalog) => (catalog.Mast(mast.Template)?.Radius ?? 0.1f) * mast.Scale;
+
+        /// <summary>Where the ropes of one side begin.</summary>
+        private static Vector3 Head(MastSpec mast, List<Vector3> feet, IRigCatalog catalog) =>
+            ShroudEdits.Top(mast, mast.Shrouds, catalog) + Vector3.right * Mathf.Sign(feet[0].x) * Radius(mast, catalog) * 0.6f;
+
+        /// <summary>How high the rungs go: up to where one can take hold of the nest.</summary>
+        private static float Limit(MastSpec mast, IRigCatalog catalog) => Mathf.Min(ShroudEdits.Top(mast, mast.Shrouds, catalog).y,
+            mast.Nest == null ? float.MaxValue : ShroudEdits.Top(mast, new ShroudSpec { Down = mast.Nest.Down }, catalog).y - 0.4f);
+
+        private static Tubes Ropes(MastSpec mast, IRigCatalog catalog)
+        {
+            ShroudSpec spec = mast.Shrouds;
+            Vector3 top = ShroudEdits.Top(mast, spec, catalog);
             var ropes = new Tubes();
-            foreach (List<Vector3> feet in new[] { spec.Port, spec.Starboard }.Where(f => f != null && f.Count > 0))
+            foreach (List<Vector3> feet in Sides(spec))
             {
-                float side = Mathf.Sign(feet[0].x);
-                Vector3 head = top + Vector3.right * side * radius * 0.6f;
+                Vector3 head = Head(mast, feet, catalog);
                 foreach (Vector3 foot in feet)
                 {
                     Vector3 up = (head - foot).normalized;
@@ -35,26 +61,33 @@ namespace ShipBuilder
                     ropes.Add(foot + up * 0.12f, foot + up * 0.32f, spec.Radius * 3f); // the deadeyes
                     ropes.Add(foot + up * 0.42f, foot + up * 0.58f, spec.Radius * 3f);
                 }
-                if (spec.Ratlines && feet.Count > 1)
-                    Ratlines(ship, head, feet, side, spar, walked, shipInWalk, turnInWalk, rope, spec.Radius, Mathf.Min(head.y, belowNest), made);
             }
             // A collar where they hold on to the mast.
             Vector3 along = StayMath.Turned(mast.Lean, Vector3.up);
-            ropes.Add(top + along * 0.08f, top - along * 0.08f, radius * 0.75f + spec.Radius);
-            Place(NewObject("shrouds", spar, ropes.Make("shrouds", made), rope), ship);
+            ropes.Add(top + along * 0.08f, top - along * 0.08f, Radius(mast, catalog) * 0.75f + spec.Radius);
+            return ropes;
         }
+
+        /// <summary>The rungs between the ropes of one side, and the heights of the lowest and the highest.</summary>
+        private static void Rungs(Tubes rungs, Vector3 head, List<Vector3> feet, float thick, float limit, out float bottom, out float highest)
+        {
+            Vector3 fore = feet.First(), aft = feet.Last();
+            highest = bottom = Mathf.Max(fore.y, aft.y) + FirstRung;
+            for (float y = bottom; y < limit && (Along(fore, head, y) - Along(aft, head, y)).magnitude > Narrowest; y += RungsApart)
+            {
+                rungs.Add(Along(fore, head, y), Along(aft, head, y), Mathf.Max(0.012f, thick * 0.6f));
+                highest = y;
+            }
+        }
+
+        private static Vector3 Along(Vector3 foot, Vector3 head, float y) => Vector3.Lerp(foot, head, (y - foot.y) / (head.y - foot.y));
 
         private static void Ratlines(BoatRefs ship, Vector3 head, List<Vector3> feet, float side, Transform spar, Transform walked, Vector3 shipInWalk, Quaternion turnInWalk, Material rope, float thick, float limit, List<Mesh> made)
         {
             Vector3 fore = feet.First(), aft = feet.Last();
             var rungs = new Tubes();
-            float bottom = Mathf.Max(fore.y, aft.y) + FirstRung, highest = bottom;
-            Vector3 At(Vector3 foot, float y) => Vector3.Lerp(foot, head, (y - foot.y) / (head.y - foot.y));
-            for (float y = bottom; y < limit && (At(fore, y) - At(aft, y)).magnitude > Narrowest; y += RungsApart)
-            {
-                rungs.Add(At(fore, y), At(aft, y), Mathf.Max(0.012f, thick * 0.6f));
-                highest = y;
-            }
+            Rungs(rungs, head, feet, thick, limit, out float bottom, out float highest);
+            Vector3 At(Vector3 foot, float y) => Along(foot, head, y);
             if (highest - bottom < 1f)
                 return;
             // Climbing needs a convex shape: a thin slab, a little outside the rungs' middle.

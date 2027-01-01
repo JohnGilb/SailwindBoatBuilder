@@ -78,6 +78,9 @@ namespace ShipBuilder
         /// <summary>The heights of all surfaces at this place that one could stand on, in any order.</summary>
         List<float> Surfaces(float x, float z);
 
+        /// <summary>As Surfaces, but without the fittings that can be moved: a cover may hang out over the rail.</summary>
+        List<float> Bare(float x, float z);
+
         /// <summary>How far down her builders put a mast.</summary>
         float DeepestFoot { get; }
 
@@ -93,7 +96,7 @@ namespace ShipBuilder
         /// <summary>The winches her builders gave one mast, for one kind of line. All of them, wherever they are.</summary>
         List<WinchSpec> WinchesOf(MastRef mast, WinchSpec.List line);
 
-        /// <summary>Her helms and pumps that can be moved and are on her now.</summary>
+        /// <summary>Her helms, pumps, cargo racks and covers that can be moved and are on her now.</summary>
         List<FittingInfo> Fittings();
 
         /// <summary>That mast as it was when she came into the yard, or null.</summary>
@@ -112,9 +115,18 @@ namespace ShipBuilder
         public string Key, Name;
         /// <summary>One works it from any side. Else it is a helm, with its own side to stand at.</summary>
         public bool Pump;
+        /// <summary>Cargo racks: nobody stands at them, and other things may stand between them.</summary>
+        public bool Racks;
+        /// <summary>A cover hangs over the deck, and other things may stand under it.</summary>
+        public bool Cover;
+        /// <summary>Of racks: the boards and legs they are made of. Empty if that can't be told.</summary>
+        public Bounds[] Pieces = new Bounds[0];
         /// <summary>The middle of its foot.</summary>
         public Vector3 Home;
         public Bounds Box;
+
+        /// <summary>One works at it, so it needs room.</summary>
+        public bool IsWorked => !Racks && !Cover;
     }
 
     public class GameCatalog : IRigCatalog

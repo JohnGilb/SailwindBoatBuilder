@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace ShipBuilder
 {
-    /// <summary>Moving a helm or a pump about the deck. In the ship's frame.</summary>
+    /// <summary>Moving a helm, a pump, cargo racks or a cover about the ship. In her frame.</summary>
     public static class FittingEdits
     {
         private const float Around = 0.1f; // what is this close to it is mounted on it
@@ -28,6 +28,8 @@ namespace ShipBuilder
             Vector3 AtHome(Vector3 point) => StayMath.Turned(new Vector3(0f, -wasTurn, 0f), point - was) + info.Home;
             bool IsOnIt(Vector3 point)
             {
+                if (!info.IsWorked)
+                    return false; // a cover hangs over half the deck, and racks reach along the whole hold: what is between them isn't on them
                 Vector3 off = AtHome(point) - info.Box.center, half = info.Box.extents;
                 return Mathf.Abs(off.x) <= half.x + Around && Mathf.Abs(off.y) <= half.y + Around && Mathf.Abs(off.z) <= half.z + Around;
             }
@@ -53,6 +55,104 @@ namespace ShipBuilder
             return floors.Count == 0 ? (Vector3?)null : new Vector3(x, floors.OrderBy(y => Mathf.Abs(y - at.y)).First(), z);
         }
 
+        /// <summary>The same for one that is dragged from here. A cover keeps its height, as it hangs over the deck. Null off the ship.</summary>
+        public static Vector3? Along(IHull hull, FittingInfo info, Vector3 from, float x, float z) =>
+            !info.Cover ? OnDeck(hull, from, x, z) : hull.Floors(x, z).Count == 0 ? (Vector3?)null : new Vector3(x, from.y, z);
+
+        // ---- Covers ----
+
+        /// <summary>How high above the deck the lower edge of a cover may be.</summary>
+        private const float HighestCover = 2.5f;
+
+        public static bool HangsTooHigh(FittingInfo info, IHull hull, Vector3 at, float turn) => !(Under(info, hull, at, turn) is float floor) || at.y - floor > HighestCover;
+
+        /// <summary>
+        /// As high above what is below it here as it was where it came. Null if there is nothing below.
+        /// Where the ship is as high here as there, it gets the height it came at: its edges may hang lower than the coaming or rail they go round.
+        /// </summary>
+        public static float? CoverHeight(FittingInfo info, IHull hull, Vector3 at, float turn)
+        {
+            const float alike = 0.1f;
+            if (!(Under(info, hull, at, turn) is float floor))
+                return null;
+            if (at.y >= info.Home.y && Under(info, hull, new Vector3(info.Home.x, at.y, info.Home.z), 0f) is float there && Mathf.Abs(floor - there) <= alike)
+                return info.Home.y;
+            return floor + Mathf.Clamp(info.Home.y - (Under(info, hull, info.Home, 0f) ?? info.Home.y), 0f, HighestCover);
+        }
+
+        /// <summary>The floor below most of it: of the highest ones below its middle and the middles of its edges, the one in the middle. One edge may hang over a cabin.</summary>
+        private static float? Under(FittingInfo info, IHull hull, Vector3 at, float turn)
+        {
+            const float sunk = 0.3f, inside = 0.9f;
+            float x = info.Box.extents.x * inside, z = info.Box.extents.z * inside;
+            List<float> floors = new[] { Vector3.zero, new Vector3(x, 0f, 0f), new Vector3(-x, 0f, 0f), new Vector3(0f, 0f, z), new Vector3(0f, 0f, -z) }
+                .Select(edge => at + StayMath.Turned(new Vector3(0f, turn, 0f), edge))
+                .Select(p => hull.Floors(p.x, p.z).Where(y => y < at.y + sunk).ToList()).Where(f => f.Count > 0).Select(f => f.Max()).OrderBy(y => y).ToList();
+            return floors.Count == 0 ? (float?)null : floors[floors.Count / 2];
+        }
+
+        // ---- Racks ----
+
+        /// <summary>The boxes around what hangs together in a mesh: the boards and legs of racks.</summary>
+        public static Bounds[] Pieces(IList<Vector3> points, IList<int> triangles)
+        {
+            const float same = 0.001f;
+            // A corner is in the mesh once for each side that meets there.
+            var corners = new Dictionary<Vector3, int>();
+            int[] corner = points.Select(p =>
+            {
+                var place = new Vector3(Mathf.Round(p.x / same), Mathf.Round(p.y / same), Mathf.Round(p.z / same));
+                if (!corners.TryGetValue(place, out int number))
+                    corners[place] = number = corners.Count;
+                return number;
+            }).ToArray();
+            int[] joined = Enumerable.Range(0, corners.Count).ToArray();
+            int First(int of)
+            {
+                while (joined[of] != of)
+                    of = joined[of] = joined[joined[of]];
+                return of;
+            }
+            for (int i = 0; i + 2 < triangles.Count; i += 3)
+            {
+                joined[First(corner[triangles[i]])] = First(corner[triangles[i + 1]]);
+                joined[First(corner[triangles[i + 1]])] = First(corner[triangles[i + 2]]);
+            }
+            var boxes = new Dictionary<int, Bounds>();
+            foreach (int point in triangles)
+            {
+                int piece = First(corner[point]);
+                Bounds box = boxes.TryGetValue(piece, out Bounds found) ? found : new Bounds(points[point], Vector3.zero);
+                box.Encapsulate(points[point]);
+                boxes[piece] = box;
+            }
+            return boxes.Values.ToArray();
+        }
+
+        /// <summary>A leg of racks that stood on something at home has nothing below it here: they reach out through the side or the end of the hold.</summary>
+        public static bool ReachesOut(FittingSpec spec, FittingInfo info, IHull hull)
+        {
+            const float foot = 0.3f, near = 0.5f; // the bottom of a hold isn't level
+            bool Stands(Vector3 at, float deck) => hull.Floors(at.x, at.z).Any(y => Mathf.Abs(y - deck) < near);
+            return info.Racks && info.Pieces.Where(p => p.min.y < info.Home.y + foot).Select(p => new Vector3(p.center.x, info.Home.y, p.center.z))
+                .Any(leg => Stands(leg, info.Home.y) && !Stands(spec.At + StayMath.Turned(new Vector3(0f, spec.Turn, 0f), leg - info.Home), spec.At.y));
+        }
+
+        /// <summary>Two boxes, each turned with the fitting it belongs to, are partly in the same place.</summary>
+        private static bool Meet(ShipLayout layout, FittingInfo one, Bounds box, FittingInfo other, Bounds otherBox)
+        {
+            Vector3 at = At(layout, one), otherAt = At(layout, other);
+            if (box.max.y - one.Home.y + at.y <= otherBox.min.y - other.Home.y + otherAt.y || otherBox.max.y - other.Home.y + otherAt.y <= box.min.y - one.Home.y + at.y)
+                return false;
+            float turn = Turn(layout, one), otherTurn = Turn(layout, other);
+            Vector3[] Corners(Bounds of, Vector3 home, Vector3 stands, float turned) => new[] { new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f), new Vector3(1f, 0f, 1f), new Vector3(-1f, 0f, 1f) }
+                .Select(c => stands + StayMath.Turned(new Vector3(0f, turned, 0f), of.center + Vector3.Scale(c, of.extents) - home)).ToArray();
+            Vector3[] a = Corners(box, one.Home, at, turn), b = Corners(otherBox, other.Home, otherAt, otherTurn);
+            // Apart if they are so along any of their sides.
+            return new[] { turn, turn + 90f, otherTurn, otherTurn + 90f }.Select(t => StayMath.Turned(new Vector3(0f, t, 0f), Vector3.forward)).All(way =>
+                a.Max(c => Vector3.Dot(c, way)) > b.Min(c => Vector3.Dot(c, way)) && b.Max(c => Vector3.Dot(c, way)) > a.Min(c => Vector3.Dot(c, way)));
+        }
+
         /// <summary>Another fitting that it stands in, or null.</summary>
         public static FittingInfo InTheWay(ShipLayout layout, FittingSpec spec, FittingInfo info, IEnumerable<FittingInfo> all)
         {
@@ -62,7 +162,20 @@ namespace ShipBuilder
                 return new Vector2(at.x, at.z);
             }
             float Reach(FittingInfo of) => Mathf.Min(of.Box.extents.x, of.Box.extents.z);
-            return all.FirstOrDefault(o => o.Key != info.Key && Mathf.Abs(At(layout, o).y - spec.At.y) < 1f
+            if (info.Cover)
+                return null;
+            // A pump goes down through the deck it stands on. Below that it is only a pipe, and racks may be there.
+            Bounds[] Solid(FittingInfo of)
+            {
+                if (of.Racks)
+                    return of.Pieces;
+                Bounds box = of.Box;
+                box.SetMinMax(new Vector3(box.min.x, Mathf.Clamp(of.Home.y, box.min.y, box.max.y), box.min.z), box.max);
+                return new[] { box };
+            }
+            all = all.Where(o => o.Key != info.Key && !o.Cover).ToList();
+            return all.FirstOrDefault(o => (o.Racks || info.Racks) && Solid(info).Any(mine => Solid(o).Any(its => Meet(layout, info, mine, o, its))))
+                ?? all.FirstOrDefault(o => !o.Racks && !info.Racks && Mathf.Abs(At(layout, o).y - spec.At.y) < 1f
                 && (Middle(o) - Middle(info)).magnitude < Reach(o) + Reach(info));
         }
 
@@ -79,20 +192,24 @@ namespace ShipBuilder
             });
         }
 
-        internal static bool Hits(FittingSpec spec, FittingInfo info, MastSpec mast, MastInfo stock)
+        internal static bool Hits(FittingSpec spec, FittingInfo info, MastSpec mast, MastInfo stock) =>
+            info.Racks ? info.Pieces.Any(p => Hits(spec, info, p, p.min.y - info.Home.y, p.size.y, mast, stock))
+                : !info.Cover && Hits(spec, info, info.Box, 0f, Mathf.Max(0.3f, info.Box.max.y - info.Home.y), mast, stock);
+
+        /// <param name="bottom">Of the box, above the foot of the fitting.</param>
+        private static bool Hits(FittingSpec spec, FittingInfo info, Bounds box, float bottom, float height, MastSpec mast, MastInfo stock)
         {
-            float height = Mathf.Max(0.3f, info.Box.max.y - info.Home.y);
             // The mast's axis at a few heights, seen from the fitting as it stood at home.
             for (int i = 0; i <= 4; i++)
             {
-                float y = spec.At.y + height * i / 4f;
+                float y = spec.At.y + bottom + height * i / 4f;
                 Vector3 axis = StayMath.Turned(mast.Lean, Vector3.up);
                 float along = (y - mast.Foot.y) / Mathf.Max(0.1f, axis.y);
                 if (along < 0f || along > stock.Length * mast.Scale)
                     continue;
                 Vector3 at = StayMath.Turned(new Vector3(0f, -spec.Turn, 0f), mast.Foot + axis * along - spec.At) + info.Home;
                 float radius = stock.Radius * mast.Scale;
-                var gap = new Vector2(Mathf.Max(0f, Mathf.Abs(at.x - info.Box.center.x) - info.Box.extents.x), Mathf.Max(0f, Mathf.Abs(at.z - info.Box.center.z) - info.Box.extents.z));
+                var gap = new Vector2(Mathf.Max(0f, Mathf.Abs(at.x - box.center.x) - box.extents.x), Mathf.Max(0f, Mathf.Abs(at.z - box.center.z) - box.extents.z));
                 if (gap.magnitude < radius)
                     return true;
             }

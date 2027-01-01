@@ -28,6 +28,13 @@ namespace ShipBuilder
                 ShipLayout moved = ShipLayout.FromJson(layout.ToJson());
                 FittingSpec fitting = moved.Fittings.First(f => f.What == problem.Fitting.What);
                 FittingInfo info = hull.Fittings().First(f => f.Key == fitting.What);
+                if (info.Cover)
+                {
+                    if (!(FittingEdits.CoverHeight(info, hull, fitting.At, fitting.Turn) is float height))
+                        return null;
+                    FittingEdits.Place(moved, info, new Vector3(fitting.At.x, height, fitting.At.z), fitting.Turn);
+                    return Checked(problem, layout, moved, "Lower it", catalog, hull);
+                }
                 float deck = hull.Floors(fitting.At.x, fitting.At.z).OrderBy(y => Mathf.Abs(y - fitting.At.y)).First();
                 FittingEdits.Place(moved, info, new Vector3(fitting.At.x, deck, fitting.At.z), fitting.Turn);
                 return Checked(problem, layout, moved, "Set it on the deck", catalog, hull);

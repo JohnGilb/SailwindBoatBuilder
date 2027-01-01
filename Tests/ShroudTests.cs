@@ -203,5 +203,164 @@ namespace ShipBuilder.Tests
             Assert.AreEqual(1f, FittingEdits.OnDeck(Deck, new Vector3(0f, 1f, 0f), 0f, -6f).Value.y);
             Assert.IsNull(FittingEdits.OnDeck(Deck, new Vector3(0f, 1f, 0f), 5f, 0f));
         }
+
+        // ---- Racks and covers ----
+
+        private class Loaded : Hull, IHull
+        {
+            public List<FittingInfo> Aboard;
+            List<FittingInfo> IHull.Fittings() => Aboard;
+        }
+
+        /// <summary>A shelf on each side, with a way between them.</summary>
+        private static FittingInfo Shelves => new FittingInfo
+        {
+            Key = "racks", Name = "Cargo racks", Racks = true, Home = new Vector3(0f, 1f, 3f), Box = new Bounds(new Vector3(0f, 1.5f, 3f), new Vector3(3.6f, 1f, 4f)),
+            Pieces = new[] { new Bounds(new Vector3(-1.4f, 1.9f, 3f), new Vector3(0.8f, 0.1f, 4f)), new Bounds(new Vector3(1.4f, 1.9f, 3f), new Vector3(0.8f, 0.1f, 4f)) }
+        };
+
+        private static FittingInfo Canvas => new FittingInfo
+            { Key = "canvas", Name = "Canvas cover", Cover = true, Home = new Vector3(0f, 2f, 0f), Box = new Bounds(new Vector3(0f, 2.5f, 0f), new Vector3(3f, 1f, 6f)) };
+
+        private static List<Problem> Problems(ShipLayout layout, params FittingInfo[] aboard) =>
+            LayoutRules.Check(layout, new Catalog(), new Loaded { Aboard = aboard.ToList() }).Where(p => p.Fitting != null).ToList();
+
+        [Test]
+        public void WhatIsUnderACoverStaysWhenThatIsMoved()
+        {
+            SailSpec gaff = Make.Gaff();
+            gaff.Middle = new WinchSpec { Position = new Vector3(0.3f, 2.2f, 1f) };
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f, gaff));
+            FittingEdits.Place(layout, Canvas, new Vector3(0f, 2f, 3f), 0f);
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 1f, 4f), 90f);
+            Assert.AreEqual(new Vector3(0.3f, 2.2f, 1f), gaff.Middle.Position);
+            Assert.AreEqual(2, ShipLayout.FromJson(layout.ToJson()).Fittings.Count);
+        }
+
+        [Test]
+        public void OneMayStandBetweenRacksButNotInThem()
+        {
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 1f, 4f), 0f);
+            FittingInfo[] all = { Pump, Shelves };
+            FittingEdits.Place(layout, Pump, new Vector3(0f, 1f, 4f), 0f);
+            Assert.IsNull(FittingEdits.InTheWay(layout, layout.Fittings[0], Shelves, all));
+            FittingEdits.Place(layout, Pump, new Vector3(1.2f, 1f, 4f), 0f);
+            Assert.AreEqual("pump", FittingEdits.InTheWay(layout, FittingEdits.SpecOf(layout, Shelves), Shelves, all)?.Key);
+            Assert.AreEqual("racks", FittingEdits.InTheWay(layout, FittingEdits.SpecOf(layout, Pump), Pump, all)?.Key);
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 1f, 4f), 90f); // the shelves are fore and aft of it now
+            Assert.IsNull(FittingEdits.InTheWay(layout, FittingEdits.SpecOf(layout, Pump), Pump, all));
+        }
+
+        [Test]
+        public void AMastBetweenRacksIsFineAndOneThroughThemIsOnlyANote()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 4f));
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 1f, 4f), 0f);
+            Assert.IsEmpty(Problems(layout, Shelves));
+            layout.Masts[0].Foot.x = 1.2f;
+            Problem[] found = Problems(layout, Shelves).ToArray();
+            Assert.AreEqual("Cargo racks stand in", found.Single().Text);
+            Assert.IsFalse(found[0].Error);
+        }
+
+        [Test]
+        public void RacksHaveToStandOnSomething()
+        {
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 2f, 4f), 0f);
+            Problem found = Problems(layout, Shelves).Single();
+            Assert.AreEqual("Cargo racks stand in the air", found.Text);
+            var hull = new Loaded { Aboard = new List<FittingInfo> { Shelves } };
+            Assert.AreEqual(1f, LayoutFixes.For(found, layout, new Catalog(), hull, new Vector3[0]).Layout.Fittings[0].At.y);
+        }
+
+        [Test]
+        public void RacksMayStandUnderADeckThatAPumpGoesThrough()
+        {
+            // Its pipe reaches 2 m down into the hold, where the shelves are.
+            var pump = new FittingInfo { Key = "pump", Name = "Pump", Pump = true, Home = new Vector3(0f, 3f, 3f), Box = new Bounds(new Vector3(0f, 2.5f, 3f), new Vector3(0.4f, 3f, 0.4f)) };
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, pump, new Vector3(1.4f, 3f, 3f), 0f);
+            Assert.IsNull(FittingEdits.InTheWay(layout, layout.Fittings[0], pump, new[] { pump, Shelves }));
+        }
+
+        [Test]
+        public void RacksThatReachOutOfTheHullAreNoted()
+        {
+            FittingInfo racks = Shelves; // the ship is 4 m wide and 20 m long
+            racks.Pieces = new[] { new Bounds(new Vector3(-1.4f, 1.5f, 1.2f), new Vector3(0.1f, 1f, 0.1f)), new Bounds(new Vector3(1.4f, 1.5f, 4.8f), new Vector3(0.1f, 1f, 0.1f)) };
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, racks, new Vector3(0f, 1f, 5f), 0f);
+            Assert.IsEmpty(Problems(layout, racks));
+            FittingEdits.Place(layout, racks, new Vector3(0f, 1f, 9f), 0f);
+            Problem found = Problems(layout, racks).Single();
+            Assert.IsTrue(!found.Error && found.Text == "Cargo racks reach out through the hull");
+            FittingEdits.Place(layout, racks, new Vector3(1f, 1f, 3f), 0f);
+            Assert.AreEqual(1, Problems(layout, racks).Count);
+        }
+
+        [Test]
+        public void ACabinUnderOneEdgeDoesNotHoldACoverUp()
+        {
+            // The cabin's roof, aft of -5 m, is at 3.5 m. The deck is at 1 m.
+            FittingInfo canvas = Canvas;
+            canvas.Box = new Bounds(new Vector3(0f, 2.5f, 0f), new Vector3(3f, 1f, 12f));
+            Assert.IsTrue(FittingEdits.HangsTooHigh(canvas, Deck, new Vector3(0f, 4f, 0f), 0f));
+            Assert.AreEqual(2f, FittingEdits.CoverHeight(canvas, Deck, new Vector3(0f, 4f, 0f), 0f).Value, 0.001f);
+        }
+
+        [Test]
+        public void ACoverThatCameBelowACabinRoofIsLoweredToWhereItCame()
+        {
+            FittingInfo canvas = Canvas;
+            canvas.Home = new Vector3(0f, 2f, -10f);
+            Assert.AreEqual(2f, FittingEdits.CoverHeight(canvas, Deck, new Vector3(0f, 7f, -10f), 0f).Value, 0.001f);
+        }
+
+        [Test]
+        public void ACoverKeepsItsHeightAndMayHangOverAnything()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            Assert.AreEqual(new Vector3(0f, 2f, -3f), FittingEdits.Along(Deck, Canvas, Canvas.Home, 0f, -3f));
+            Assert.IsNull(FittingEdits.Along(Deck, Canvas, Canvas.Home, 5f, 0f));
+            FittingEdits.Place(layout, Canvas, new Vector3(0f, 2f, -2f), 0f); // over the helm, and round the mast
+            Assert.IsEmpty(Problems(layout, Canvas, Helm));
+
+            FittingEdits.Place(layout, Canvas, new Vector3(0f, 5f, 2f), 0f);
+            Problem found = Problems(layout, Canvas).Single();
+            Assert.IsTrue(found.Error && found.Text == "Canvas cover hangs in mid-air");
+            var hull = new Loaded { Aboard = new List<FittingInfo> { Canvas } };
+            Assert.AreEqual(2f, LayoutFixes.For(found, layout, new Catalog(), hull, new Vector3[0]).Layout.Fittings[0].At.y, 0.001f);
+        }
+
+        [Test]
+        public void AMeshIsTakenApartIntoItsPieces()
+        {
+            // Two sides of one board, which share no point in the mesh, and another board.
+            Vector3[] points =
+            {
+                new Vector3(0f, 0f, 0f), new Vector3(1f, 0f, 0f), new Vector3(0f, 0f, 2f),
+                new Vector3(1f, 0f, 0f), new Vector3(0f, 0f, 2f), new Vector3(1f, 0.5f, 2f),
+                new Vector3(5f, 0f, 0f), new Vector3(6f, 0f, 0f), new Vector3(5f, 0f, 1f)
+            };
+            Bounds[] pieces = FittingEdits.Pieces(points, Enumerable.Range(0, 9).ToArray()).OrderBy(p => p.min.x).ToArray();
+            Assert.AreEqual(2, pieces.Length);
+            Assert.AreEqual(new Vector3(1f, 0.5f, 2f), pieces[0].max);
+            Assert.AreEqual(new Vector3(5f, 0f, 0f), pieces[1].min);
+        }
+
+        [Test]
+        public void ThePreviewShowsBothWinchesOfAPair()
+        {
+            var sail = new SailSpec();
+            var winch = new WinchSpec { Position = new Vector3(1f, 2f, 3f) };
+            Assert.AreEqual(1, WinchSpots.Pair(sail, WinchSpec.List.Middle, winch, true).Count);
+            Assert.AreEqual(1, WinchSpots.Pair(sail, WinchSpec.List.Port, winch, false).Count);
+            List<KeyValuePair<WinchSpec.List, WinchSpec>> pair = WinchSpots.Pair(sail, WinchSpec.List.Starboard, winch, true);
+            Assert.AreEqual(WinchSpec.List.Port, pair[1].Key);
+            Assert.AreEqual(new Vector3(-1f, 2f, 3f), pair[1].Value.Position);
+            Assert.IsNull(sail.Starboard); // looking changes nothing
+        }
     }
 }

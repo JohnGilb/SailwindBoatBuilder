@@ -1,12 +1,13 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace ShipBuilder
 {
     /// <summary>
-    /// A fitting of the ship's own that can stand elsewhere on deck: a helm or a bilge pump. It isn't copied but moved, so it keeps its link
+    /// A fitting of the ship's own that can stand elsewhere: a helm, a bilge pump, cargo racks or a cover. It isn't copied but moved, so it keeps its link
     /// to the rudder. The wheel sets its own angles in every frame, and the stand is often not its parent, so all that
     /// belongs together goes under pivots, which are moved. The same with its shape in the copy that people walk on.
     /// </summary>
@@ -25,6 +26,8 @@ namespace ShipBuilder
                 {
                     // Where one stands at it. A pump goes down through the deck, and may be close to a wall.
                     var hull = new Hull(ship);
+                    if (part)
+                        return (home = new Vector3(hub.x, IsCover ? Box.min.y : hull.Floors(hub.x, hub.z).OrderBy(y => Mathf.Abs(y - Box.min.y)).DefaultIfEmpty(Box.min.y).First(), hub.z)).Value;
                     // Unless it stands on what is right below it, at a height one can work it from.
                     const float reach = 1.5f;
                     if (IsPump && hub.y - Box.min.y < reach && hull.FloorsWithout(hub.x, hub.z, this).Any(y => Mathf.Abs(y - Box.min.y) < 0.05f))
@@ -63,10 +66,20 @@ namespace ShipBuilder
         /// <summary>It is on her now. Some helms and pumps are parts one orders.</summary>
         public bool IsFitted => Parts.Any(p => p && p.gameObject.activeSelf && Handles(p).Any(h => IsOn(h.transform)));
 
-        public bool IsPump { get; private set; }
+        /// <summary>What it is, for the Captain. Those of a kind are numbered.</summary>
+        private readonly string kind;
+        /// <summary>The part one orders that it is: racks or a cover.</summary>
+        private readonly BoatPartOption part;
 
-        /// <summary>What one takes hold of.</summary>
-        private IEnumerable<Component> Handles(Transform part) => HandlesOf(part, IsPump);
+        public bool IsPump => !part && kind == Pump;
+        public bool IsRacks => part && Racks.IsMatch(part.optionName);
+        public bool IsCover => part && !IsRacks;
+
+        /// <summary>The boards and legs of racks, at home.</summary>
+        public readonly Bounds[] Pieces = new Bounds[0];
+
+        /// <summary>What one takes hold of. Racks and covers are only there.</summary>
+        private IEnumerable<Component> Handles(Transform of) => part ? new Component[] { of } : HandlesOf(of, IsPump);
 
         private static IEnumerable<Component> HandlesOf(Transform part, bool pump) => pump
             ? part.GetComponentsInChildren<BilgePump>(true).Cast<Component>() : part.GetComponentsInChildren<GPButtonSteeringWheel>(true);
@@ -120,7 +133,7 @@ namespace ShipBuilder
 
         private static readonly ConditionalWeakTable<BoatRefs, List<DeckFitting>> Found = new ConditionalWeakTable<BoatRefs, List<DeckFitting>>();
 
-        /// <summary>All helms and pumps of hers that can be moved, fitted or not. Looked for once, while they stand where they came.</summary>
+        /// <summary>All helms, pumps, racks and covers of hers that can be moved, fitted or not. Looked for once, while they stand where they came.</summary>
         public static List<DeckFitting> Of(BoatRefs ship)
         {
             if (!Found.TryGetValue(ship, out List<DeckFitting> found))
@@ -130,13 +143,13 @@ namespace ShipBuilder
 
         /// <summary>Just "Helm" while she has only one, also if another could be ordered.</summary>
         public static string NameOf(BoatRefs ship, DeckFitting fitting) =>
-            Of(ship).Count(f => f.IsPump == fitting.IsPump && f.IsFitted) > 1 ? fitting.Name : fitting.IsPump ? Pump : Helm;
+            Of(ship).Count(f => f.kind == fitting.kind && f.IsFitted) > 1 ? fitting.Name : fitting.kind;
 
         private const string Helm = "Helm", Pump = "Bilge pump";
 
         /// <summary>What she has none of, but could order.</summary>
         public static List<string> ToOrder(BoatRefs ship) =>
-            Of(ship).GroupBy(f => f.IsPump).Where(kind => !kind.Any(f => f.IsFitted)).Select(kind => kind.Key ? Pump : Helm).ToList();
+            Of(ship).GroupBy(f => f.kind).Where(kind => !kind.Any(f => f.IsFitted)).Select(kind => kind.Key).ToList();
 
         private static List<DeckFitting> Search(BoatRefs ship)
         {
@@ -150,19 +163,28 @@ namespace ShipBuilder
                 {
                     Transform[] there = parts.Select(model.Find).Where(p => p).ToArray();
                     if (there.Any(p => p.GetComponentInChildren<GPButtonSteeringWheel>(true)))
-                        found.Add(new DeckFitting(ship, parts[0], there, false));
+                        found.Add(new DeckFitting(ship, parts[0], there, Helm));
                 }
             }
             else
                 Stands(false);
             if (KnownPumps.TryGetValue(ship.GetComponent<SaveableObject>().sceneIndex, out string[] pumps))
                 foreach (Transform pump in pumps.Select(model.Find).Where(p => p && HandlesOf(p, true).Any()))
-                    found.Add(new DeckFitting(ship, PathOf(pump, model), new[] { pump }, true));
+                    found.Add(new DeckFitting(ship, PathOf(pump, model), new[] { pump }, Pump));
             else
                 Stands(true);
-            NameThem(found.Where(f => !f.IsPump).ToList(), Helm);
-            NameThem(found.Where(f => f.IsPump).ToList(), Pump);
+            foreach (BoatPartOption option in ship.GetComponent<BoatCustomParts>().availableParts.SelectMany(p => p.partOptions).Where(IsRacksOrCover))
+                found.Add(new DeckFitting(ship, PathOf(option.transform, model), new[] { option.transform }, option.optionName.Substring(0, 1).ToUpper() + option.optionName.Substring(1), option));
+            foreach (IGrouping<string, DeckFitting> alike in found.GroupBy(f => f.kind))
+                NameThem(alike.ToList(), alike.Key);
             return found;
+
+            // The brig has racks and the medium junk a canvas cover; on ships of mods they are known by their names.
+            bool IsRacksOrCover(BoatPartOption option) => option && !string.IsNullOrEmpty(option.optionName) && !option.optionName.StartsWith("(")
+                && (Racks.IsMatch(option.optionName) || Cover.IsMatch(option.optionName)) && option.transform != model && option.transform.IsChildOf(model)
+                && option.walkColObject && option.walkColObject.transform.IsChildOf(Rig.WalkedCopy(ship)) && (option.childOptions == null || option.childOptions.All(c => !c))
+                && Seen(option.transform).Any() && !option.GetComponentInChildren<Mast>(true) && !option.GetComponentInChildren<HullPlayerCollider>(true)
+                && !option.GetComponentInChildren<GoPointerButton>(true);
 
             // On other ships only if the handle is part of its stand. Else there is no telling what belongs to it.
             void Stands(bool pump)
@@ -172,12 +194,23 @@ namespace ShipBuilder
                     Transform stand = handle.transform.parent;
                     if (stand == model || !stand.GetComponent<MeshFilter>() || found.Any(f => f.Parts.Contains(stand)))
                         continue;
-                    var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand }, pump);
+                    var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand }, pump ? Pump : Helm);
                     if (fitting.Box.size.magnitude < LargestStand)
                         found.Add(fitting);
                 }
             }
         }
+
+        private static readonly Regex Racks = new Regex(@"\bracks?$", RegexOptions.IgnoreCase), Cover = new Regex(@"\bcover$", RegexOptions.IgnoreCase);
+
+        /// <summary>What can be seen once the part itself is on her. A cover has spare shapes that are switched off.</summary>
+        private static IEnumerable<MeshFilter> Seen(Transform part) => ShapesOf(part).Where(m =>
+        {
+            for (Transform at = m.transform; at != part; at = at.parent)
+                if (!at.gameObject.activeSelf)
+                    return false;
+            return m.GetComponent<Renderer>() is Renderer look && look && look.enabled;
+        });
 
         private static void NameThem(List<DeckFitting> alike, string name)
         {
@@ -194,15 +227,17 @@ namespace ShipBuilder
 
         private static string PathOf(Transform part, Transform root) => part == root ? "" : (part.parent == root ? "" : PathOf(part.parent, root) + "/") + part.name;
 
-        private DeckFitting(BoatRefs ship, string key, Transform[] parts, bool pump)
+        private DeckFitting(BoatRefs ship, string key, Transform[] parts, string kind, BoatPartOption part = null)
         {
-            IsPump = pump;
+            this.kind = kind;
+            this.part = part;
+            bool pump = IsPump;
             this.ship = ship;
             Key = key;
             Parts.AddRange(parts);
             Bounds? box = null;
             var hubs = new List<Vector3>();
-            foreach (MeshFilter mesh in parts.SelectMany(ShapesOf))
+            foreach (MeshFilter mesh in parts.SelectMany(part ? (System.Func<Transform, IEnumerable<MeshFilter>>)Seen : ShapesOf))
             {
                 Bounds shape = mesh.sharedMesh.bounds;
                 if (HandlesOf(mesh.transform, pump).Any(h => h.transform == mesh.transform))
@@ -218,7 +253,13 @@ namespace ShipBuilder
             }
             Box = box ?? new Bounds();
             hub = hubs.Count > 0 ? hubs[0] : Box.center;
-            twins.AddRange(Twins(ship, parts));
+            if (!part)
+                twins.AddRange(Twins(ship, parts));
+            else
+                twins.Add(part.walkColObject.transform); // the game itself says which
+            if (IsRacks)
+                Pieces = parts.SelectMany(Seen).Where(m => m.sharedMesh.isReadable).SelectMany(m => FittingEdits.Pieces(
+                    m.sharedMesh.vertices.Select(v => ship.transform.InverseTransformPoint(m.transform.TransformPoint(v))).ToArray(), m.sharedMesh.triangles)).ToArray();
         }
 
         /// <summary>Their shapes in the copy that people walk on: the same mesh in the same place. Some have other names there.</summary>
@@ -260,6 +301,15 @@ namespace ShipBuilder
             Pose(pivots, home, at, turn);
             Quaternion walk = WalkTurn;
             Pose(walkPivots, ToWalk(home), ToWalk(at), walk * turn * Quaternion.Inverse(walk));
+            Settle();
+        }
+
+        /// <summary>Canvas would be flung about as if the wind had moved it.</summary>
+        private void Settle()
+        {
+            if (IsCover)
+                foreach (Cloth canvas in Parts.Where(p => p).SelectMany(p => p.GetComponentsInChildren<Cloth>()))
+                    canvas.ClearTransformMotion();
         }
 
         /// <summary>A pivot at rest is where its parent is.</summary>
@@ -334,6 +384,7 @@ namespace ShipBuilder
                 Object.Destroy(pivot.gameObject);
             pivots.Clear();
             walkPivots.Clear();
+            Settle();
         }
     }
 }
