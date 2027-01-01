@@ -9,7 +9,13 @@ namespace ShipBuilder
     {
         private const float Around = 0.1f; // what is this close to it is mounted on it
 
-        public static FittingSpec SpecOf(ShipLayout layout, FittingInfo info) => layout.Fittings.FirstOrDefault(f => f.What == info.Key);
+        public static FittingSpec SpecOf(ShipLayout layout, FittingInfo info) =>
+            info.Added ? layout.Helms.FirstOrDefault(h => h.Name == info.Key) : layout.Fittings.FirstOrDefault(f => f.What == info.Key);
+
+        public static string KeyOf(FittingSpec spec) => (spec as HelmSpec)?.Name ?? spec.What;
+
+        /// <summary>Her own, and those that were added.</summary>
+        public static List<FittingInfo> All(ShipLayout layout, IHull hull) => hull.Fittings().Concat(layout.Helms.Select(h => h.Info(layout))).ToList();
 
         /// <summary>Where it stands now, moved or not.</summary>
         public static Vector3 At(ShipLayout layout, FittingInfo info) => SpecOf(layout, info)?.At ?? info.Home;
@@ -21,6 +27,15 @@ namespace ShipBuilder
         /// </summary>
         public static void Place(ShipLayout layout, FittingInfo info, Vector3 at, float turn)
         {
+            if (info.Added)
+            {
+                if (SpecOf(layout, info) is FittingSpec helm) // it may just have been taken off
+                {
+                    helm.At = at;
+                    helm.Turn = Mathf.DeltaAngle(0f, turn);
+                }
+                return;
+            }
             Vector3 was = At(layout, info);
             float wasTurn = Turn(layout, info);
             turn = Mathf.DeltaAngle(0f, turn);
@@ -53,15 +68,31 @@ namespace ShipBuilder
             return floors.Count == 0 ? (Vector3?)null : new Vector3(x, floors.OrderBy(y => Mathf.Abs(y - at.y)).First(), z);
         }
 
+        /// <summary>
+        /// The same for one that is dragged from here. A helm that was added keeps its height over the deck, as it may be fixed to a wall.
+        /// </summary>
+        public static Vector3? Along(IHull hull, FittingInfo info, Vector3 from, float x, float z)
+        {
+            Vector3? deck = OnDeck(hull, from, x, z);
+            return deck != null && info.Added && OnDeck(hull, from, from.x, from.z) is Vector3 under ? deck + Vector3.up * (from.y - under.y) : deck;
+        }
+
+        /// <summary>From its foot to where one takes hold of it to drag it.</summary>
+        public static Vector3 Grip(ShipLayout layout, FittingInfo info)
+        {
+            const float up = 1.7f;
+            return SpecOf(layout, info) is HelmSpec helm ? helm.Facing(Vector3.up) * up * helm.Scale : Vector3.up * up;
+        }
+
         /// <summary>Another fitting that it stands in, or null.</summary>
         public static FittingInfo InTheWay(ShipLayout layout, FittingSpec spec, FittingInfo info, IEnumerable<FittingInfo> all)
         {
             Vector2 Middle(FittingInfo of)
             {
-                Vector3 at = At(layout, of) + StayMath.Turned(new Vector3(0f, Turn(layout, of), 0f), of.Box.center - of.Home);
+                Vector3 at = SpecOf(layout, of) is HelmSpec helm ? helm.Point(of.Box.center) : At(layout, of) + StayMath.Turned(new Vector3(0f, Turn(layout, of), 0f), of.Box.center - of.Home);
                 return new Vector2(at.x, at.z);
             }
-            float Reach(FittingInfo of) => Mathf.Min(of.Box.extents.x, of.Box.extents.z);
+            float Reach(FittingInfo of) => Mathf.Min(of.Box.extents.x, of.Box.extents.z) * ((SpecOf(layout, of) as HelmSpec)?.Scale ?? 1f);
             return all.FirstOrDefault(o => o.Key != info.Key && Mathf.Abs(At(layout, o).y - spec.At.y) < 1f
                 && (Middle(o) - Middle(info)).magnitude < Reach(o) + Reach(info));
         }

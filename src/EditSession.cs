@@ -499,7 +499,9 @@ namespace ShipBuilder
 
         private IEnumerable<Renderer> LooksOf(object fitting)
         {
-            string key = (fitting as FittingInfo)?.Key ?? ((FittingSpec)fitting).What;
+            string key = (fitting as FittingInfo)?.Key ?? FittingEdits.KeyOf((FittingSpec)fitting);
+            if (fitting is HelmSpec || (fitting as FittingInfo)?.Added == true)
+                return rig ? rig.LooksOfHelm(key) : new Renderer[0];
             return DeckFitting.Of(Ship).Where(f => f.Key == key).SelectMany(f => f.Looks());
         }
 
@@ -601,6 +603,7 @@ namespace ShipBuilder
         private void Preview()
         {
             rig.StandFittings(Work);
+            rig.StandHelms(Work);
             foreach (MastSpec spec in Work.Masts)
             {
                 Mast mast = rig.Masts.FirstOrDefault(m => m.name == spec.Name);
@@ -669,7 +672,7 @@ namespace ShipBuilder
 
         // ---- Fittings on deck ----
 
-        public List<FittingInfo> Fittings() => Hull.Fittings();
+        public List<FittingInfo> Fittings() => Work == null ? Hull.Fittings() : FittingEdits.All(Work, Hull);
 
         public List<string> FittingsToOrder() => DeckFitting.ToOrder(Ship);
 
@@ -683,18 +686,33 @@ namespace ShipBuilder
         public void Move(FittingInfo fitting, float x, float z)
         {
             Vector3 at = FittingEdits.At(Work, fitting);
-            Place(fitting, FittingEdits.OnDeck(Hull, Work.StoodAt(fitting.Key, at), x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
+            Place(fitting, FittingEdits.Along(Hull, fitting, Work.StoodAt(fitting.Key, at), x, z) ?? new Vector3(x, at.y, z), FittingEdits.Turn(Work, fitting));
         }
 
         /// <summary>Slides it along the deck, its grip to where the mouse points.</summary>
-        public void Drag(FittingInfo fitting, float grip, Ray mouse, bool snap)
+        public void Drag(FittingInfo fitting, Ray mouse, bool snap)
         {
-            Vector3 stands = FittingEdits.At(Work, fitting);
-            if (!(Slide(stands + Vector3.up * grip, mouse) is Vector3 at))
+            Vector3 stands = FittingEdits.At(Work, fitting), grip = FittingEdits.Grip(Work, fitting);
+            if (!(Slide(stands + grip, mouse) is Vector3 at))
                 return;
+            at -= grip;
             float x = snap && Mathf.Abs(at.x) < 0.3f ? 0f : at.x;
-            if (FittingEdits.OnDeck(Hull, Work.StoodAt(fitting.Key, stands), x, at.z) is Vector3 deck)
+            if (FittingEdits.Along(Hull, fitting, Work.StoodAt(fitting.Key, stands), x, at.z) is Vector3 deck)
                 Place(fitting, deck, FittingEdits.Turn(Work, fitting));
+        }
+
+        /// <summary>Another helm like this one of hers.</summary>
+        public HelmSpec AddHelm(FittingInfo model)
+        {
+            HelmSpec helm = HelmEdits.Add(Work, model, Hull, Catalog);
+            Touch();
+            return helm;
+        }
+
+        public void TakeOff(HelmSpec helm)
+        {
+            Work.Helms.Remove(helm);
+            Touch();
         }
 
         private Vector3? Slide(Vector3 grip, Ray mouse) => LayoutEdits.Slide(grip,

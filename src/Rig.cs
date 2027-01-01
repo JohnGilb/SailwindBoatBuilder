@@ -158,6 +158,7 @@ namespace ShipBuilder
                 mast.RemoveAllSails();
             rig.HideStock();
             rig.StandFittings(layout);
+            rig.AddHelms();
             int slots = layout.Spars().Select(m => m.Slot + 1).DefaultIfEmpty(0).Max();
             if (ship.masts.Length < slots)
                 Array.Resize(ref ship.masts, slots); // a mod that made the list longer is gone
@@ -203,6 +204,35 @@ namespace ShipBuilder
                 fitting.Stand(layout.Fittings?.FirstOrDefault(f => f.What == fitting.Key));
         }
 
+        private readonly Dictionary<string, HelmBuilder> helms = new Dictionary<string, HelmBuilder>();
+
+        internal IEnumerable<Transform> HelmTwins() => helms.Values.Select(h => h.Solid);
+
+        internal IEnumerable<Renderer> LooksOfHelm(string name) => helms.TryGetValue(name, out HelmBuilder helm) ? helm.Looks() : new Renderer[0];
+
+        private void AddHelms()
+        {
+            foreach (HelmSpec spec in Layout.Helms)
+                try
+                {
+                    if (HelmBuilder.Build(refs, spec) is HelmBuilder helm)
+                        helms[spec.Name] = helm;
+                    else // it stays in the layout, and returns with the other
+                        Debug.LogWarning($"[Ship Builder] {refs.name}: {spec.Name} left out, she has no helm {spec.What}");
+                }
+                catch (Exception e) // she can do without
+                {
+                    Debug.LogError($"[Ship Builder] {refs.name}: {spec.Name} left out: {e}");
+                }
+        }
+
+        internal void StandHelms(ShipLayout layout)
+        {
+            foreach (HelmSpec spec in layout.Helms)
+                if (helms.TryGetValue(spec.Name, out HelmBuilder helm))
+                    helm.Stand(spec);
+        }
+
         /// <summary>Clears our parts away, so that the game can load the ship's customization afresh.</summary>
         internal void TakeDown()
         {
@@ -230,6 +260,9 @@ namespace ShipBuilder
             foreach (Mesh mesh in meshes)
                 Destroy(mesh);
             Masts.Clear();
+            foreach (HelmBuilder helm in helms.Values)
+                helm.Remove();
+            helms.Clear();
             foreach (DeckFitting fitting in DeckFitting.Of(refs))
                 fitting.PutBack();
             foreach (GameObject part in hidden.Where(p => p))
@@ -422,6 +455,7 @@ namespace ShipBuilder
                 if (mast && Hides(mast))
                     mass -= option.mass;
             }
+            mass += Layout.Helms.Sum(h => h.Mass);
             foreach (Mast mast in Masts)
             {
                 var built = mast.GetComponent<BuiltMast>();

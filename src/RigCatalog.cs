@@ -115,6 +115,12 @@ namespace ShipBuilder
         /// <summary>The middle of its foot.</summary>
         public Vector3 Home;
         public Bounds Box;
+        /// <summary>The middle of what one takes hold of.</summary>
+        public Vector3 Hub;
+        /// <summary>The name of a helm's wheel.</summary>
+        public string Wheel;
+        /// <summary>A HelmSpec, and not her own.</summary>
+        public bool Added;
     }
 
     public class GameCatalog : IRigCatalog

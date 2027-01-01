@@ -239,7 +239,7 @@ namespace ShipBuilder
             if (problem.Fitting != null)
             {
                 tab = Tab.Deck;
-                fittingKey = problem.Fitting.What;
+                fittingKey = FittingEdits.KeyOf(problem.Fitting);
                 Focus("problem " + Text(problem), new object[] { problem.Fitting });
                 return;
             }
@@ -336,7 +336,7 @@ namespace ShipBuilder
         // ---- Handles on the ship ----
 
         /// <summary>Something to take hold of: a mast or a stay, one end of a stay, or the winch of a line.</summary>
-        private const float MastGrip = 2.5f, FittingGrip = 1.7f;
+        private const float MastGrip = 2.5f;
 
         private class Grip
         {
@@ -372,7 +372,7 @@ namespace ShipBuilder
             }
             if (tab == Tab.Deck)
                 foreach (FittingInfo fitting in fittings)
-                    yield return new Grip { Fitting = fitting, Label = (fittings.IndexOf(fitting) + 1).ToString(), At = FittingEdits.At(work, fitting) + Vector3.up * FittingGrip };
+                    yield return new Grip { Fitting = fitting, Label = (fittings.IndexOf(fitting) + 1).ToString(), At = FittingEdits.At(work, fitting) + FittingEdits.Grip(work, fitting) };
             if (tab != Tab.Stays)
                 yield break;
             StaySpec chosen = work.Stays.FirstOrDefault(s => s.Name == stayName);
@@ -467,7 +467,7 @@ namespace ShipBuilder
                 {
                     moved = true;
                     if (!OverCorner)
-                        Session.Drag(dragging.Fitting, FittingGrip, MouseRay, Snap);
+                        Session.Drag(dragging.Fitting, MouseRay, Snap);
                 }
                 return;
             }
@@ -1368,12 +1368,20 @@ namespace ShipBuilder
 
         private void Deck()
         {
-            GUILayout.Label("Her own fittings that can stand elsewhere. Drag them by their numbers, or pick one here.", wrapped);
+            GUILayout.Label("Her helms and pumps. Drag them by their numbers, or pick one here.", wrapped);
             foreach (FittingInfo each in fittings)
-                if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}", GUI.skin.button))
+                if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(each.Added || FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}", GUI.skin.button))
                     fittingKey = each.Key;
             if (toOrder.Count > 0)
                 GUILayout.Label($"She can also have: {string.Join(", ", toOrder.ToArray()).ToLower()}. Order that on the yard's own page of parts, then place it here.", wrapped);
+            List<FittingInfo> own = fittings.Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
+            foreach (FittingInfo model in own)
+                if (GUILayout.Button(own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower()))
+                {
+                    fittingKey = Session.AddHelm(model).Name;
+                    fittings = Session.Fittings();
+                    return;
+                }
             FittingInfo fitting = fittings.FirstOrDefault(f => f.Key == fittingKey);
             if (fitting == null)
                 return;
@@ -1386,6 +1394,11 @@ namespace ShipBuilder
                 Session.Place(fitting, at, turn);
             if (Number("Turn", ref turn, -180f, 180f, 15f, "°"))
                 Session.Place(fitting, at, turn);
+            if (FittingEdits.SpecOf(Session.Work, fitting) is HelmSpec helm)
+            {
+                HelmFields(fitting, helm);
+                return;
+            }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Centreline"))
                 Session.Move(fitting, 0f, at.z);
@@ -1396,6 +1409,37 @@ namespace ShipBuilder
                 Session.Place(fitting, fitting.Home, 0f);
             GUI.enabled = true;
             GUILayout.EndHorizontal();
+        }
+
+        private void HelmFields(FittingInfo fitting, HelmSpec helm)
+        {
+            float back = -helm.Lean.x, right = -helm.Lean.z, size = helm.Scale * 100f;
+            if (Number("Tilt aft", ref back, -HelmEdits.MostLean, HelmEdits.MostLean, 5f, "°") | Number("Tilt to starboard", ref right, -HelmEdits.MostLean, HelmEdits.MostLean, 5f, "°"))
+            {
+                helm.Lean = new Vector3(-back, 0f, -right);
+                Session.Touch();
+            }
+            if (Number("Size", ref size, HelmEdits.Smallest * 100f, HelmEdits.Largest * 100f, 5f, "%"))
+            {
+                helm.Scale = size / 100f;
+                Session.Touch();
+            }
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Centreline"))
+                Session.Move(fitting, 0f, helm.At.z);
+            if (GUILayout.Button("Upright"))
+            {
+                helm.Lean = Vector3.zero;
+                Session.Touch();
+            }
+            if (GUILayout.Button("On deck") && FittingEdits.OnDeck(Session.Hull, helm.At, helm.At.x, helm.At.z) is Vector3 deck)
+                Session.Place(fitting, deck, helm.Turn);
+            GUILayout.EndHorizontal();
+            if (GUILayout.Button("Take it off"))
+            {
+                Session.TakeOff(helm);
+                fittings = Session.Fittings();
+            }
         }
 
         // ---- Foot of the window ----

@@ -26,8 +26,8 @@ namespace ShipBuilder
             if (problem.Kind == Fault.FittingOffDeck)
             {
                 ShipLayout moved = ShipLayout.FromJson(layout.ToJson());
-                FittingSpec fitting = moved.Fittings.First(f => f.What == problem.Fitting.What);
-                FittingInfo info = hull.Fittings().First(f => f.Key == fitting.What);
+                FittingInfo info = FittingEdits.All(moved, hull).First(f => f.Key == FittingEdits.KeyOf(problem.Fitting));
+                FittingSpec fitting = FittingEdits.SpecOf(moved, info);
                 float deck = hull.Floors(fitting.At.x, fitting.At.z).OrderBy(y => Mathf.Abs(y - fitting.At.y)).First();
                 FittingEdits.Place(moved, info, new Vector3(fitting.At.x, deck, fitting.At.z), fitting.Turn);
                 return Checked(problem, layout, moved, "Set it on the deck", catalog, hull);

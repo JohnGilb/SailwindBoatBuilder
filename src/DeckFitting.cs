@@ -41,6 +41,7 @@ namespace ShipBuilder
 
         private Vector3? home;
         private readonly Vector3 hub;
+        public Vector3 Hub => hub;
         /// <summary>As it stands at home, in the ship's frame.</summary>
         public Bounds Box;
         public readonly List<Transform> Parts = new List<Transform>();
@@ -242,6 +243,58 @@ namespace ShipBuilder
             return found.Where(t => !found.Any(o => o != t && t.IsChildOf(o))).ToList();
         }
 
+        // ---- To copy it ----
+
+        /// <summary>The wheel of this name, or else the one that is on her. A ship may come with a choice of them.</summary>
+        public GPButtonSteeringWheel WheelNamed(string name)
+        {
+            List<GPButtonSteeringWheel> wheels = Parts.Where(p => p).SelectMany(p => p.GetComponentsInChildren<GPButtonSteeringWheel>(true)).Where(w => w.attachedRudder).ToList();
+            return wheels.FirstOrDefault(w => w.name == name) ?? wheels.FirstOrDefault(w => IsOn(w.transform)) ?? wheels.FirstOrDefault();
+        }
+
+        /// <summary>What one can see of it apart from the wheel, winches and ropes.</summary>
+        public IEnumerable<MeshFilter> StandShapes() => Parts.Where(p => p && !p.name.StartsWith("rope")).SelectMany(part => ShapesOf(part).Where(m =>
+        {
+            var look = m.GetComponent<MeshRenderer>();
+            if (!look || !look.enabled || m.GetComponentInParent<RopeController>() || m.GetComponent<RopeEffect>())
+                return false;
+            for (Transform t = m.transform; t; t = t.parent)
+            {
+                if (t.GetComponent<GPButtonSteeringWheel>() || t.GetComponent<GPButtonRopeWinch>())
+                    return false;
+                if (t == part) // which may be off her itself
+                    return true;
+                if (!t.gameObject.activeSelf)
+                    return false;
+            }
+            return false;
+        }));
+
+        public IEnumerable<MeshCollider> SolidShapes() => twins.Where(t => t).SelectMany(t => t.GetComponentsInChildren<MeshCollider>(true)).Where(c => c.sharedMesh && !c.isTrigger);
+
+        /// <summary>Where a part of it was before it was moved, in the ship's frame.</summary>
+        public void HomeOfPart(Transform part, out Vector3 at, out Quaternion facing) => ToHome(part.position, part.rotation, out at, out facing);
+
+        public void HomeOfTwin(Transform twin, out Vector3 at, out Quaternion facing)
+        {
+            Mast mast = Rig.Reference(ship);
+            ToHome(mast.transform.TransformPoint(mast.walkColMast.InverseTransformPoint(twin.position)), Quaternion.Inverse(WalkTurn) * twin.rotation, out at, out facing);
+        }
+
+        private void ToHome(Vector3 at, Quaternion facing, out Vector3 homeAt, out Quaternion homeFacing)
+        {
+            homeAt = ship.transform.InverseTransformPoint(at);
+            homeFacing = Quaternion.Inverse(ship.transform.rotation) * facing;
+            if (standing == null)
+                return;
+            Quaternion back = Quaternion.Euler(0f, -standing.Turn, 0f);
+            homeAt = back * (homeAt - standing.At) + standing.Home;
+            homeFacing = back * homeFacing;
+        }
+
+        /// <summary>How it was moved, or null.</summary>
+        private FittingSpec standing;
+
         // ---- Moving ----
 
         /// <summary>Stands it here, or at home if spec is null.</summary>
@@ -254,6 +307,7 @@ namespace ShipBuilder
             }
             if (!IsMoved)
                 Gather();
+            standing = new FittingSpec { Home = spec.Home, At = spec.At, Turn = spec.Turn }; // the other one goes on changing in the editor
             // As if the ship had turned about the fitting's home by its turn, and then been moved.
             Quaternion turn = ship.transform.rotation * Quaternion.Euler(0f, spec.Turn, 0f) * Quaternion.Inverse(ship.transform.rotation);
             Vector3 home = ship.transform.TransformPoint(spec.Home), at = ship.transform.TransformPoint(spec.At);
@@ -319,6 +373,7 @@ namespace ShipBuilder
 
         public void PutBack()
         {
+            standing = null;
             if (!IsMoved)
                 return;
             foreach (Place place in places.Where(p => p.Part && p.Parent).OrderBy(p => p.Order))

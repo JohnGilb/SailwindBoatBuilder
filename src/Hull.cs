@@ -69,6 +69,9 @@ namespace ShipBuilder
             if (twinsOf != Time.frameCount || twinsAt != rigs)
             {
                 twins = MastTwins(m => true);
+                var rig = ship.GetComponent<Rig>();
+                if (rig)
+                    twins.UnionWith(rig.HelmTwins()); // nor do the helms we added
                 twinsOf = Time.frameCount;
                 twinsAt = rigs;
             }
@@ -88,7 +91,7 @@ namespace ShipBuilder
         public List<float> Surfaces(float x, float z) => Surfaces(x, z, null);
 
         public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
-            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump }).ToList();
+            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump, Hub = f.Hub, Wheel = f.WheelNamed(null)?.name }).ToList();
 
         public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship));
 

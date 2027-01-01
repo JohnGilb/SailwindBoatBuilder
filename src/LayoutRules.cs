@@ -168,7 +168,7 @@ namespace ShipBuilder
                     else if (!WinchSpots.InReach(hull, winch.Value.Position))
                         Advice(Fault.WinchOutOfReach, winch.Key.Spar, name + "is out of reach", winch.Value);
                 }
-            if (hull != null && layout.Fittings.Count > 0)
+            if (hull != null && layout.Fittings.Count + layout.Helms.Count > 0)
                 CheckFittings();
             if (spars.All(s => s.Sails.Count == 0))
                 Advice(Fault.Other, null, "she has no sails");
@@ -176,17 +176,28 @@ namespace ShipBuilder
 
             void CheckFittings()
             {
-                List<FittingInfo> fittings = hull.Fittings();
-                foreach (FittingSpec spec in layout.Fittings)
+                List<FittingInfo> fittings = FittingEdits.All(layout, hull);
+                foreach (FittingSpec spec in layout.Fittings.Concat(layout.Helms.Cast<FittingSpec>()))
                 {
                     // One whose option was taken off keeps its place for when it returns.
-                    FittingInfo info = fittings.FirstOrDefault(f => f.Key == spec.What);
+                    FittingInfo info = fittings.FirstOrDefault(f => f.Key == FittingEdits.KeyOf(spec));
                     if (info == null)
                         continue;
                     void Wrong(bool error, Fault kind, string text) =>
                         found.Add(new Problem { Kind = kind, Error = error, Fitting = spec, Text = info.Name + " " + text });
                     List<float> floors = hull.Floors(spec.At.x, spec.At.z);
-                    if (floors.Count == 0)
+                    var helm = spec as HelmSpec;
+                    if (helm != null)
+                    {
+                        // It may hang on a wall or lie on its side, as long as someone can get at it.
+                        if (!HelmEdits.HasRoom(helm, hull, false))
+                            Wrong(true, Fault.Other, "is out of reach: there is nowhere to stand at it");
+                        else if (!HelmEdits.HasRoom(helm, hull, true))
+                            Wrong(false, Fault.Other, "has no room behind it to stand at");
+                        if (floors.Count > 0 && !floors.Any(y => Mathf.Abs(y - spec.At.y) <= FloorReach))
+                            Wrong(false, Fault.FittingOffDeck, "doesn't stand on the deck");
+                    }
+                    else if (floors.Count == 0)
                         Wrong(true, Fault.Other, "isn't on the ship");
                     else if (!floors.Any(y => Mathf.Abs(y - spec.At.y) <= FloorReach))
                         Wrong(true, Fault.FittingOffDeck, floors.Any(y => y < spec.At.y) ? "stands in the air" : "is below everything");
@@ -195,7 +206,7 @@ namespace ShipBuilder
                     if (FittingEdits.InTheWay(layout, spec, info, fittings) is FittingInfo other)
                         Wrong(true, Fault.Other, "stands in the " + other.Name.ToLowerInvariant());
                     foreach (MastSpec mast in layout.Masts)
-                        if (catalog.Mast(mast.Template) is MastInfo stock && FittingEdits.Hits(spec, info, mast, stock))
+                        if (catalog.Mast(mast.Template) is MastInfo stock && (helm != null ? HelmEdits.Hits(helm, mast, stock) : FittingEdits.Hits(spec, info, mast, stock)))
                             found.Add(new Problem { Error = true, Fitting = spec, Text = info.Name + " stands in", Other = mast });
                 }
             }

@@ -29,6 +29,9 @@ namespace ShipBuilder
         /// <summary>The ship's own fittings that stand elsewhere than they came. The others aren't listed.</summary>
         public List<FittingSpec> Fittings = new List<FittingSpec>();
 
+        /// <summary>Helms she didn't come with.</summary>
+        public List<HelmSpec> Helms = new List<HelmSpec>();
+
         /// <summary>Everything that carries sails.</summary>
         public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>()).Concat(Bowsprits.Cast<SparSpec>());
 
@@ -75,7 +78,7 @@ namespace ShipBuilder
         /// </summary>
         public string Outline() => string.Join("\n", Spars().Select(m => $"{m.Slot} {m.Name} {m.Template?.Name}: " + string.Join(", ",
             m.Sails.Select(s => $"{s.Prefab} " + (s.Halyard != null ? "H" : "-") + (s.Middle != null ? "M" : "-") + (s.Port != null ? "P" : "-") + (s.Starboard != null ? "S" : "-")).ToArray()))
-            .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).ToArray());
+            .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).Concat(Helms.Select(h => h.Name + " " + h.What)).ToArray());
     }
 
     /// <summary>A helm or pump of the ship's own that was moved.</summary>
@@ -87,6 +90,45 @@ namespace ShipBuilder
         public Vector3 Home, At;
         /// <summary>Degrees, clockwise from above, from how it came.</summary>
         public float Turn;
+    }
+
+    /// <summary>
+    /// A helm added to the ship, a copy of one of her own. What and Home are those of the one it is made from.
+    /// </summary>
+    public class HelmSpec : FittingSpec
+    {
+        /// <summary>Unique among the helms that were added.</summary>
+        public string Name;
+        /// <summary>Which wheel, as a ship may come with a choice of them for one stand.</summary>
+        public string Wheel;
+        /// <summary>Of the one it is made from, as that came: the middle of the wheel, and the corners of the box round it all.</summary>
+        public Vector3 Hub, Low, High;
+        /// <summary>Degrees, after its turn. x: positive leans its top forward. z: positive leans it to port.</summary>
+        public Vector3 Lean;
+        public float Scale = 1f;
+
+        private const float PriceOfOne = 500f, MassOfOne = 40f;
+        internal float Price => PriceOfOne * Scale * Scale;
+        internal float Mass => MassOfOne * Scale * Scale * Scale;
+
+        public Vector3 Facing(Vector3 way) => StayMath.Turned(Lean, StayMath.Turned(new Vector3(0f, Turn, 0f), way));
+
+        /// <summary>Where a point of the one it is made from is on this one.</summary>
+        public Vector3 Point(Vector3 atHome) => At + Facing(atHome - Home) * Scale;
+
+        /// <summary>The other way round.</summary>
+        public Vector3 ToHome(Vector3 point)
+        {
+            Vector3 off = (point - At) / Scale;
+            return Home + new Vector3(Vector3.Dot(off, Facing(Vector3.right)), Vector3.Dot(off, Facing(Vector3.up)), Vector3.Dot(off, Facing(Vector3.forward)));
+        }
+
+        public FittingInfo Info(ShipLayout layout)
+        {
+            var box = new Bounds();
+            box.SetMinMax(Low, High);
+            return new FittingInfo { Key = Name, Name = layout.Helms.Count > 1 ? $"Added helm {layout.Helms.IndexOf(this) + 1}" : "Added helm", Added = true, Home = Home, Hub = Hub, Wheel = Wheel, Box = box };
+        }
     }
 
     /// <summary>A stock mast to copy, on any ship.</summary>

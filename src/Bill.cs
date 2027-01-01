@@ -89,6 +89,18 @@ namespace ShipBuilder
                         Add("move " + name.ToLower(), moving);
                 }
             }
+            foreach (string name in came.Helms.Concat(now.Helms).Select(h => h.Name).Distinct())
+            {
+                HelmSpec old = came.Helms.FirstOrDefault(h => h.Name == name), helm = now.Helms.FirstOrDefault(h => h.Name == name);
+                if (old == null)
+                    Add("helm", helm.Price + moving);
+                else if (helm == null)
+                    Add("take off helm", moving - old.Price * Refund);
+                else if (Mathf.Abs(old.Scale - helm.Scale) > 0.001f)
+                    Add("resize helm", Difference(helm.Price - old.Price) + moving);
+                else if ((old.At - helm.At).magnitude > 0.01f || Mathf.Abs(old.Turn - helm.Turn) > 0.1f || Vector3.Distance(old.Lean, helm.Lean) > 0.1f)
+                    Add("move helm", moving);
+            }
             return bill;
 
             void Sails()
