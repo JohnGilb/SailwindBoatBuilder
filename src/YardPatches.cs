@@ -57,14 +57,19 @@ namespace ShipBuilder
     }
 
     /// <summary>
-    /// A sail that hangs as it came may go on touching what it touched, but not masts or stays that are new or have been moved.
+    /// A sail that hangs as it came may go on touching what it touched, but not masts, stays or sails that are new or have been
+    /// moved. The yard itself never looks at sails that nobody changed, so it takes a ship whose sails touch. Ours are all new to it.
     /// </summary>
     [HarmonyPatch(typeof(ShipyardSailColChecker), "OnTriggerEnter")]
     internal static class ExcuseStockSails
     {
         private static bool Prefix(ShipyardSailColChecker __instance, Collider other, Sail ___sail)
         {
-            if (other.isTrigger || !__instance.checking || !___sail)
+            if (!___sail)
+                return true;
+            if (other.isTrigger)
+                return !(HangsAsItCame(___sail) && HangsAsItCame(SailOf(other)));
+            if (!__instance.checking)
                 return true;
             var mast = ___sail.GetComponentInParent<BuiltMast>();
             if (mast && mast.OwnPart && other.transform.IsChildOf(mast.OwnPart))
@@ -76,6 +81,20 @@ namespace ShipBuilder
                 return true;
             return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m => other.transform.IsChildOf(m.walkColMast)
                 && HasMoved(m.GetComponent<BuiltMast>().Spec));
+        }
+
+        /// <summary>The sail a trigger looks for collisions for. The trigger may be a part of its checker. Null for any other.</summary>
+        private static Sail SailOf(Collider trigger)
+        {
+            ShipyardSailColChecker checker = trigger.GetComponentsInParent<ShipyardSailColChecker>(true).FirstOrDefault();
+            return checker ? KeepTouchingSails.SailOf(checker) : null;
+        }
+
+        /// <summary>The sail is as the stock rig had it, and so is what it hangs on.</summary>
+        private static bool HangsAsItCame(Sail sail)
+        {
+            BuiltMast on = sail ? sail.GetComponentInParent<BuiltMast>() : null;
+            return on && !HasMoved(on.Spec) && on.BySail.TryGetValue(sail.gameObject, out BuiltMast.Lines lines) && lines.Spec.AsCame;
         }
 
         private static bool HasMoved(SparSpec spar) => spar is MastSpec mast ? !mast.KeepFittings : spar is StaySpec stay && !stay.AsCame;
@@ -125,7 +144,7 @@ namespace ShipBuilder
     [HarmonyPatch(typeof(ShipyardSailColChecker), "OnTriggerEnter")]
     internal static class KeepTouchingSails
     {
-        private static readonly AccessTools.FieldRef<ShipyardSailColChecker, Sail> SailOf = AccessTools.FieldRefAccess<ShipyardSailColChecker, Sail>("sail");
+        internal static readonly AccessTools.FieldRef<ShipyardSailColChecker, Sail> SailOf = AccessTools.FieldRefAccess<ShipyardSailColChecker, Sail>("sail");
 
         private static void Prefix(ShipyardSailColChecker __instance, out int __state) => __state = __instance.collisionsWithSails;
 
