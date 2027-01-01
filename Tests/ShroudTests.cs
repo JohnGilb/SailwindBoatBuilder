@@ -253,6 +253,25 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void AnAddedHelmMayStandBetweenRacksButNotInThem()
+        {
+            ShipLayout layout = Make.Layout();
+            FittingEdits.Place(layout, Shelves, new Vector3(0f, 1f, 4f), 0f);
+            var helm = new HelmSpec { Name = "h", What = "wheel", Home = new Vector3(0f, 1f, -5f), Hub = new Vector3(0f, 2f, -5f), Low = new Vector3(-0.3f, 1f, -5.3f), High = new Vector3(0.3f, 2.5f, -4.7f), At = new Vector3(0f, 1f, 4f) };
+            layout.Helms.Add(helm);
+            string Met() => FittingEdits.InTheWay(layout, helm, helm.Info(layout), FittingEdits.All(layout, new Loaded { Aboard = new List<FittingInfo> { Shelves } }))?.Key;
+            Assert.IsNull(Met());
+            helm.At = new Vector3(1.2f, 1f, 4f);
+            Assert.AreEqual("racks", Met());
+            helm.At = new Vector3(0f, 1f, 4f);
+            helm.Scale = 2f;
+            helm.Lean = new Vector3(0f, 0f, 80f); // upright it has room, leaning to port it reaches the shelves
+            Assert.AreEqual("racks", Met());
+            helm.Lean = Vector3.zero;
+            Assert.IsNull(Met());
+        }
+
+        [Test]
         public void AMastBetweenRacksIsFineAndOneThroughThemIsOnlyANote()
         {
             ShipLayout layout = Make.Layout(Make.Mast("m", 4f));
