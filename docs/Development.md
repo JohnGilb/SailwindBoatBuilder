@@ -2,7 +2,10 @@
 
 - `ShipLayout` is what gets saved: masts, stays, bowsprits, sails and winches, as JSON in the game's save.
 - `StockRig` writes a ship's stock rig down as a layout.
-- `Rig` builds a layout on a ship and hides her stock rig. `Rig.Convert`, `Rig.Install` and `Remove` are the ways in and out.
+- `SparShape` finds the model of a stock mast or stay and measures it: on the mast, below it, or listed with its part (the Harun's).
+- `WholeRig` is for ships whose rigs are each one part, all masts drawn together (the Swan, the Cygnet). Those are hidden whole, and our parts go
+  on the ship herself, as her mod drops masts it doesn't know from her own model.
+- `Rig` builds a layout on a ship and hides her stock rig. `Rig.Begin`, `Rig.Install` and `Remove` are the ways in and out.
 - `BuiltMast` keeps winches by sail and lays them out the way the game reads them.
 - `StayMath` works out where a stay runs, `StayMesh` makes its rope, and `StayEnds` finds what the mouse makes an end fast to.
 - `WinchNeeds` counts the winches each mast needs, and `LayoutRules` says what makes a rig illegal. Both read the game through

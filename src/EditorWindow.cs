@@ -753,19 +753,23 @@ namespace ShipBuilder
 
         private void StartPage()
         {
-            GUILayout.Label("Place masts, sails and winches where you like. Her present rig is copied to start from, and the yard's own menus for "
-                            + "masts, stays and sails no longer count for her.\n\nThe yard's Confirm keeps what you build. Its Cancel, or leaving without "
+            GUILayout.Label("Place masts, sails and winches where you like. The yard's own menus for masts, stays and sails no longer count for "
+                            + "her then.\n\nThe yard's Confirm keeps what you build. Its Cancel, or leaving without "
                             + "confirming, gives her back as she came in.", wrapped);
             string obstacle = Session.Obstacle();
             if (obstacle != null)
                 GUILayout.Label("Not possible: " + obstacle + ".", bad);
-            GUI.enabled = obstacle == null;
+            string noCopy = obstacle == null ? Session.CopyObstacle() : null;
+            if (noCopy != null)
+                GUILayout.Label("You can't start from her present rig: " + noCopy + ". From a bare hull you can.", wrapped);
+            GUI.enabled = obstacle == null && noCopy == null;
             if (GUILayout.Button("Start from her present rig", GUILayout.Height(30f)))
                 Session.Start();
+            GUI.enabled = obstacle == null;
             if (GUILayout.Button("Start from a bare hull", GUILayout.Height(30f)))
             {
                 Session.Start();
-                if (Session.Started)
+                if (Session.Started && Session.Work.FromStock)
                     Strip();
             }
             GUI.enabled = true;

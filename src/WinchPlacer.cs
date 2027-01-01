@@ -147,20 +147,44 @@ namespace ShipBuilder
         }
 
         /// <summary>
-        /// The nearest free place where the ship has such a winch. When all are taken, beside one of them, along the ship.
+        /// The nearest free place where the ship has such a winch. When all are taken, beside one of them, along the ship. Without
+        /// any, as when hers were on a rig that is gone, a sheet in the middle goes on deck.
         /// </summary>
         private static WinchSpec OnDeck(ShipLayout layout, WinchSpec.List line, Vector3 wanted, IHull hull)
         {
             bool sides = line != WinchSpec.List.Middle;
             List<WinchSpec> spots = hull.Winches(line).Where(w => !sides || Mathf.Abs(w.Position.x) > 0.3f)
                 .OrderBy(w => Mathf.Abs(w.Position.z - wanted.z)).ToList();
+            WinchSpec loose = null;
             foreach (float shift in new[] { 0f, 0.4f, -0.4f, 0.8f, -0.8f, 1.2f, -1.2f })
                 foreach (WinchSpec spot in spots)
                 {
                     WinchSpec winch = spot.At(spot.Position + Vector3.forward * shift, spot.Angles);
-                    if (IsFree(layout, winch.Position, DeckRoom) && (!sides || IsFree(layout, winch.Mirror().Position, DeckRoom)))
+                    if (!IsFree(layout, winch.Position, DeckRoom) || sides && !IsFree(layout, winch.Mirror().Position, DeckRoom))
+                        continue;
+                    if (hull.HoldsWinch(winch.Position) && (!sides || hull.HoldsWinch(winch.Mirror().Position)))
                         return winch;
+                    loose = loose ?? winch;
                 }
+            return (sides ? null : OnTheMiddle(layout, line, wanted.z, hull)) ?? loose;
+        }
+
+        private static WinchSpec OnTheMiddle(ShipLayout layout, WinchSpec.List line, float z, IHull hull)
+        {
+            const float step = 0.5f, fromMast = 0.5f;
+            WinchSpec model = new[] { line, WinchSpec.List.Halyard, WinchSpec.List.Starboard }.SelectMany(hull.Winches).FirstOrDefault();
+            if (model == null)
+                return null;
+            for (int i = 0; i < 50; i++)
+            {
+                float at = z + (i % 2 == 0 ? i / 2 : -(i + 1) / 2) * step;
+                List<float> surfaces = hull.Surfaces(0f, at);
+                if (surfaces.Count == 0 || layout.Masts.Any(m => Mathf.Abs(m.Foot.z - at) < fromMast))
+                    continue;
+                WinchSpec winch = model.At(new Vector3(0f, surfaces.Max() + WinchSpots.Gap, at), LayoutEdits.Facing(Vector3.up, model.Angles));
+                if (IsFree(layout, winch.Position, DeckRoom) && hull.HoldsWinch(winch.Position) && WinchSpots.InReach(hull, winch.Position))
+                    return winch;
+            }
             return null;
         }
 

@@ -64,10 +64,13 @@ namespace ShipBuilder
 
         // ---- Starting and stopping ----
 
+        /// <summary>Why her present rig can't be copied to start from, or null. She may still be started from a bare hull.</summary>
+        public string CopyObstacle() => rig ? null : StockRig.Obstacle(Ship);
+
         /// <summary>Why the ship can't be rebuilt right now, or null.</summary>
         public string Obstacle()
         {
-            string stock = rig ? null : StockRig.Obstacle(Ship);
+            string stock = rig ? null : StockRig.BareObstacle(Ship);
             if (stock != null)
                 return stock;
             if (Ship.GetComponent<Rigidbody>().velocity.magnitude > 0.5f)
@@ -79,9 +82,10 @@ namespace ShipBuilder
             return pending ? "confirm or cancel the yard's order first" : null;
         }
 
+        /// <summary>From her present rig, or from a bare hull if that can't be copied.</summary>
         public void Start() => Try("start", () =>
         {
-            Rig.Convert(Ship);
+            Rig.Begin(Ship);
             Look();
             Yard.UpdateOrder();
         });
@@ -116,7 +120,7 @@ namespace ShipBuilder
             ShipLayout layout = Designs.Read(DesignFolder, name, Work);
             LayoutUpgrade.Apply(Ship, layout);
             if (!rig)
-                Rig.Convert(Ship);
+                Rig.Begin(Ship);
             if (shown == null)
                 Look();
             string before = shown;

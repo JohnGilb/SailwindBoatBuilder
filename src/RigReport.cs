@@ -234,7 +234,7 @@ namespace ShipBuilder
             if (session.Work == null)
             {
                 text.AppendLine("she has her stock rig");
-                text.AppendLine("in the way of a start: " + (session.Obstacle() ?? "nothing"));
+                text.AppendLine("in the way of a start: " + (session.Obstacle() ?? "nothing") + ", from her present rig: " + (session.CopyObstacle() ?? "nothing"));
                 return;
             }
             text.AppendLine(Count(session.Work));

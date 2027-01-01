@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -38,8 +39,9 @@ namespace ShipBuilder
         }
 
         /// <summary>
-        /// The model of a mast. Some ship mods hang it below the mast, among its shrouds and blocks (the Starling's topmast and
-        /// brig masts). Null if she has none, being drawn as part of the hull.
+        /// The model of a mast or stay. Some ship mods hang it below (the Starling's topmast and brig masts, Lowland Craft's stays),
+        /// or keep it elsewhere on the ship and list it with the part one orders (the Harun's). Null if there is none to be found,
+        /// as when a whole rig is one model (the Swan's).
         /// </summary>
         public static MeshFilter Model(GameObject spar)
         {
@@ -47,13 +49,83 @@ namespace ShipBuilder
             if (own && own.sharedMesh)
                 return own;
             var mast = spar.GetComponent<Mast>();
-            if (!mast || mast.onlyStaysails)
-                return null;
+            if (!mast) // a copy of a model
+                return Below(spar).OrderByDescending(f => Around(spar.transform, f).size.z).FirstOrDefault();
+            if (mast.onlyStaysails)
+                return Longest(spar, mast, Below(spar)) ?? Longest(spar, mast, Listed(spar));
             var col = spar.GetComponent<CapsuleCollider>();
             Vector2 ends = col && col.direction == 2 ? new Vector2(col.center.z - col.height / 2f, col.center.z + col.height / 2f) : Vector2.zero;
             return spar.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh && f.GetComponent<MeshRenderer>() is MeshRenderer r && r && r.enabled
-                    && f.GetComponentsInParent<Sail>(true).Length == 0 && (IsAlong(In(spar.transform, f), mast.mastHeight) || HasEnds(In(spar.transform, f), ends)))
-                .OrderByDescending(f => In(spar.transform, f).size.z).FirstOrDefault();
+                    && !IsGear(f) && (IsAlong(In(spar.transform, f), mast.mastHeight) || HasEnds(In(spar.transform, f), ends)))
+                .OrderByDescending(f => In(spar.transform, f).size.z).FirstOrDefault() ?? Longest(spar, mast, Listed(spar));
+        }
+
+        private static IEnumerable<MeshFilter> Below(GameObject spar) => spar.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh
+            && f.GetComponent<MeshRenderer>() && !IsGear(f));
+
+        /// <summary>Sails, winches and ropes. One that hangs down along its mast would look like a pole.</summary>
+        private static bool IsGear(MeshFilter part) => part.GetComponentsInParent<Sail>(true).Length > 0
+            || part.GetComponentsInParent<GPButtonRopeWinch>(true).Length > 0 || part.GetComponentsInParent<ClothRope>(true).Length > 0;
+
+        /// <summary>What comes and goes with the spar, but isn't below it.</summary>
+        private static IEnumerable<MeshFilter> Listed(GameObject spar)
+        {
+            var option = spar.GetComponent<BoatPartOption>();
+            return option && option.childOptions != null ? option.childOptions.Where(c => c && !c.transform.IsChildOf(spar.transform) && !c.GetComponent<BoatPartOption>())
+                .Select(c => c.GetComponent<MeshFilter>()).Where(f => f && f.sharedMesh && f.GetComponent<MeshRenderer>()) : Enumerable.Empty<MeshFilter>();
+        }
+
+        private static MeshFilter Longest(GameObject spar, Mast mast, IEnumerable<MeshFilter> among) => among
+            .Select(f => new KeyValuePair<MeshFilter, Bounds>(f, Around(spar.transform, f))).Where(f => IsAlong(f.Value, mast.mastHeight))
+            .OrderByDescending(f => f.Value.size.z).Select(f => f.Key).FirstOrDefault();
+
+        /// <summary>
+        /// For a spar whose model is kept elsewhere: that, and the irons, bands and the like that belong to it. Its shrouds don't,
+        /// as they fit only one place. None for any other spar.
+        /// </summary>
+        public static List<GameObject> Pieces(GameObject spar)
+        {
+            const float reach = 1f;
+            MeshFilter model = Model(spar);
+            return !model || model.transform.IsChildOf(spar.transform) ? new List<GameObject>()
+                : Listed(spar).Where(f => f == model || Reach(Around(spar.transform, f)) < reach).Select(f => f.gameObject).ToList();
+        }
+
+        private static float Reach(Bounds box) => new Vector2(Mathf.Abs(box.center.x) + box.extents.x, Mathf.Abs(box.center.y) + box.extents.y).magnitude;
+
+        /// <summary>Something that comes with the spar, but isn't below it, goes down from it to the ship's side.</summary>
+        public static bool ListsRopesToTheSide(GameObject spar, float length)
+        {
+            const float side = 1f;
+            return Listed(spar).Select(f => Around(spar.transform, f)).Any(b => Reach(b) > side && b.size.z > length * 0.4f);
+        }
+
+        private static readonly Dictionary<Mesh, Vector3[]> Points = new Dictionary<Mesh, Vector3[]>();
+
+        /// <summary>
+        /// The space a part takes up in the spar's frame, by its points. A box would do for one that lies along its own axes, but
+        /// these are drawn in the ship's, and the spar may be raked.
+        /// </summary>
+        private static Bounds Around(Transform spar, MeshFilter part)
+        {
+            Mesh mesh = part.sharedMesh;
+            if (!mesh.isReadable)
+                return In(spar, part);
+            if (!Points.TryGetValue(mesh, out Vector3[] points))
+                Points[mesh] = points = mesh.vertices;
+            if (points.Length == 0)
+                return new Bounds();
+            Matrix4x4 to = spar.worldToLocalMatrix * part.transform.localToWorldMatrix;
+            Vector3 least = to.MultiplyPoint3x4(points[0]), most = least;
+            foreach (Vector3 point in points)
+            {
+                Vector3 at = to.MultiplyPoint3x4(point);
+                least = Vector3.Min(least, at);
+                most = Vector3.Max(most, at);
+            }
+            var box = new Bounds();
+            box.SetMinMax(least, most);
+            return box;
         }
 
         /// <summary>As long as what sails hang on, slim, and round the mast's own axis.</summary>
@@ -94,7 +166,8 @@ namespace ShipBuilder
             MeshFilter model = Model(spar);
             if (!model)
                 return false;
-            Bounds bounds = In(spar.transform, model);
+            var mast = spar.GetComponent<Mast>();
+            Bounds bounds = mast && !mast.onlyStaysails && model.transform.IsChildOf(spar.transform) ? In(spar.transform, model) : Around(spar.transform, model);
             var col = spar.GetComponent<CapsuleCollider>();
             float radius = col && col.direction == 2 ? col.radius : Mathf.Min(bounds.extents.x, bounds.extents.y, bounds.size.z * 0.015f);
             shape = new SparShape { Length = -bounds.min.z, Above = bounds.max.z, Radius = radius, Center = bounds.center };

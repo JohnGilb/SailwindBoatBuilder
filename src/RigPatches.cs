@@ -92,6 +92,22 @@ namespace ShipBuilder
         }
     }
 
+    /// <summary>
+    /// The yard refuses an order while a part that another one needs is switched off. It switches them on before it looks, but
+    /// not what is in a rig that we hide as a whole.
+    /// </summary>
+    [HarmonyPatch(typeof(BoatCustomParts), nameof(BoatCustomParts.CanInstall))]
+    internal static class CountHiddenRig
+    {
+        private static void Postfix(BoatCustomParts __instance, int partIndex, int optionIndex, ref bool __result)
+        {
+            var rig = __result ? null : __instance.GetComponent<Rig>();
+            BoatPartOption part = rig ? __instance.availableParts[partIndex].partOptions[optionIndex] : null;
+            __result = __result || part && part.requires.All(r => r.gameObject.activeInHierarchy || rig.HidesWhole(r))
+                && !part.requiresDisabled.Any(r => r.gameObject.activeInHierarchy);
+        }
+    }
+
     [HarmonyPatch(typeof(SaveableBoatCustomization), nameof(SaveableBoatCustomization.GetData))]
     internal static class TakeRecord
     {

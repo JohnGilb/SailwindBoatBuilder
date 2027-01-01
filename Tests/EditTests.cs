@@ -39,8 +39,13 @@ namespace ShipBuilder.Tests
             new WinchSpec { From = line, Position = new Vector3(line == Line.Halyard ? 0f : line == Line.Port ? -1f : 1f, 1.1f, 8f), Angles = new Vector3(-90f, 180f, 0f) }
         };
 
+        /// <summary>Her sheets' winches in the middle went with her rig.</summary>
+        public bool NoMiddle;
+
         public List<WinchSpec> Winches(Line line)
         {
+            if (NoMiddle && line == Line.Middle)
+                return new List<WinchSpec>();
             WinchSpec At(float x, float y, float z) => new WinchSpec { From = line, Position = new Vector3(x, y, z), Angles = new Vector3(-90f, 180f, 0f) };
             switch (line)
             {
@@ -302,6 +307,22 @@ namespace ShipBuilder.Tests
     public class WinchPlacerTests
     {
         private static readonly Catalog Game = new Catalog();
+
+        [Test]
+        public void WithoutAPlaceOfItsOwnASheetGoesOnDeck()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("a", 3f), Make.Mast("b", 0f));
+            foreach (MastSpec mast in layout.Masts)
+                mast.Sails.Add(new SailSpec { Prefab = Catalog.Gaff });
+            var hull = new Hull { NoMiddle = true };
+            Assert.AreEqual(0, WinchPlacer.PlaceRest(layout, Game, hull));
+            foreach (WinchSpec winch in layout.Masts.Select(m => m.Sails[0].Middle))
+            {
+                Assert.AreEqual(0f, winch.Position.x, 0.001f);
+                Assert.AreEqual(hull.Surfaces(0f, winch.Position.z).Max() + WinchSpots.Gap, winch.Position.y, 0.001f);
+            }
+            Assert.Greater((layout.Masts[0].Sails[0].Middle.Position - layout.Masts[1].Sails[0].Middle.Position).magnitude, 0.29f);
+        }
 
         private static void Place(ShipLayout layout) => Assert.AreEqual(0, WinchPlacer.PlaceRest(layout, Game, new Hull()));
 
