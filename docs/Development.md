@@ -14,6 +14,9 @@
 - `WinchSpots` finds where a winch goes when one points at the ship, and `CloserYardCamera` lets one get close enough to see it.
 - `WinchHammer` moves winches outside the yard, with a hammer in hand. `MovedWinches` puts them there: on a rig of ours it changes
   the layout, on a stock rig it moves the game's own winch and saves that by ship.
+- `BigHammer` makes a shipbuilder's hammer of the game's, marked by its amount, which is saved. `HammerShop` sells it on the table
+  with a yard's papers (`ShipyardDocuments`), also in ports of other mods; `HammerSpots` has the places to try. Any hammer still
+  moves winches; `WinchHammer.Use` and `Look` are where that would change.
 - `Bill` compares the rig with the one she came in with, and adds the difference to the yard's order. `Designs` keeps layouts in files.
 - `DeckFitting` moves the ship's own helms and pumps; `FittingEdits` has their rules.
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.

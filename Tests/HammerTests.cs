@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using Line = ShipBuilder.WinchSpec.List;
@@ -69,6 +70,18 @@ namespace ShipBuilder.Tests
             WinchSpec spot = WinchSpots.Pick(layout, new Catalog(), Vector3.zero, at.normalized, at, normal, new WinchSpec[0], model, Line.Halyard, new WinchSpec[0], false);
             Assert.Less((Faces(spot) - normal).magnitude, 0.001f);
             Assert.Less((spot.Position - (at + normal * WinchSpots.Gap)).magnitude, 0.001f);
+        }
+
+        [Test]
+        public void TheHammerForSaleIsLaidAsNearToThePapersAsCanBe()
+        {
+            HammerSpots.Spot[] spots = HammerSpots.InOrder().ToArray();
+            float[] far = spots.Select(s => Mathf.Sqrt(s.X * s.X + s.Z * s.Z)).ToArray();
+            Assert.AreEqual(0f, far[0]);
+            for (int i = 1; i < far.Length; i++)
+                Assert.GreaterOrEqual(far[i], far[i - 1] - 0.0001f);
+            Assert.Greater(far.Last(), 1.4f); // to the end of a long table
+            Assert.IsTrue(spots.Take(12).Any(s => s.Turn == 0f) && spots.Take(12).Any(s => s.Turn == 90f)); // square to it
         }
     }
 }

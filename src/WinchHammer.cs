@@ -301,7 +301,14 @@ namespace ShipBuilder
     {
         private static readonly AccessTools.FieldRef<GoPointer, GoPointerButton> Pointed = AccessTools.FieldRefAccess<GoPointer, GoPointerButton>("pointedAtButton");
 
-        private static bool Prefix(ShipItemHammer __instance) => !(__instance.held && WinchHammer.Use(__instance, Pointed(__instance.held)));
+        private static bool Prefix(ShipItemHammer __instance)
+        {
+            HammerShop shop = BigHammerReturns.ShopOf(__instance);
+            if (!shop)
+                return !(__instance.held && WinchHammer.Use(__instance, Pointed(__instance.held)));
+            shop.Sell(__instance);
+            return false;
+        }
     }
 
     [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
