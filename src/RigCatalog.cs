@@ -44,6 +44,8 @@ namespace ShipBuilder
         /// </summary>
         public float Reach => System.Math.Max(Below, Length - Band);
         public float Radius;
+        /// <summary>The pole above what counts as its top, if it has one.</summary>
+        public float Above;
         /// <summary>It has shrouds in the base game, whether they belong to it or to the hull.</summary>
         public bool Shrouds;
         /// <summary>The scale it has on its own ship.</summary>
@@ -62,6 +64,9 @@ namespace ShipBuilder
         /// <summary>This stock mast has a crow's nest that the yard fitted.</summary>
         /// <param name="all">All of the ship's masts. The nest may be on one below.</param>
         bool HasNest(MastRef template, IEnumerable<MastRef> all);
+
+        /// <summary>How a topmast stands on this mast on their own ship, or null. Without one: on the mast it was made for.</summary>
+        Joint JointOf(MastRef upper, MastRef lower = null);
     }
 
     /// <summary>What the rules need to know of the ship. In her frame.</summary>
@@ -165,6 +170,19 @@ namespace ShipBuilder
             return seen.Own || seen.Round.Count > 0 && seen.Round.Any(n => StockNest.Holds(mast, n, all.Select(t => t?.Find())));
         }
 
+        private readonly Dictionary<string, Joint> joints = new Dictionary<string, Joint>();
+
+        public Joint JointOf(MastRef upper, MastRef lower = null)
+        {
+            if (upper == null || lower != null && lower.Ship != upper.Ship)
+                return null;
+            string key = upper.Ship + "/" + upper.Slot + "/" + upper.Name + "/" + lower?.Slot + "/" + lower?.Name;
+            if (joints.TryGetValue(key, out Joint joint))
+                return joint;
+            Mast top = upper.Find(), below = lower?.Find();
+            return !top || lower != null && !below ? null : joints[key] = StockJoints.Of(top, below);
+        }
+
         public SailInfo Sail(int prefab)
         {
             if (!sails.TryGetValue(prefab, out SailInfo info))
@@ -200,6 +218,7 @@ namespace ShipBuilder
             // Some masts can't be ordered in the base game and have no price. This is about what the others cost.
             float price = part && part.basePrice > 0 ? part.basePrice : 8f * size * size;
             return new MastInfo { Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
+                Above = SparShape.Read(mast.gameObject, out SparShape shape) ? Mathf.Max(0f, shape.Above) : 0f,
                 Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
         }
     }

@@ -4,6 +4,34 @@ using UnityEngine;
 
 namespace ShipBuilder
 {
+    /// <summary>What a crow's nest looks like, and where its mod keeps it.</summary>
+    public class NestModel
+    {
+        /// <summary>As in layouts. Null is the brig's, the only one there was at first.</summary>
+        public string Kind;
+        public string Name;
+        public int Ship;
+        /// <summary>The part, and the mast it is round on its own ship.</summary>
+        internal string Part, Mast;
+        /// <summary>From the top of that mast down to its underside, and how thick that mast is.</summary>
+        internal float Underside, Radius;
+        /// <summary>How far out its floor is sure to be.</summary>
+        internal float Out = 1f;
+        /// <summary>One can stand in it. Else it only spreads the shrouds.</summary>
+        internal bool Floor = true;
+        internal float Cost = 1f;
+
+        public static readonly NestModel[] All =
+        {
+            new NestModel { Name = "Nest", Ship = 50, Part = "crows_nest_back0", Mast = "mast_Back_0", Underside = 3.6f, Radius = 0.4f },
+            new NestModel { Kind = "cagafuego nest", Name = "Cagafuego's platform", Ship = 232, Part = "mainmast crowsnest", Mast = "mainmast 1 lower", Underside = 2.76f, Radius = 0.38f, Out = 1.4f },
+            new NestModel { Kind = "cagafuego top", Name = "Her crosstrees", Ship = 232, Part = "mainmast top", Mast = "mainmast 1 lower", Underside = 2.06f, Radius = 0.38f, Floor = false, Cost = 0.1f }
+        };
+
+        /// <summary>A kind from a later version counts as the brig's.</summary>
+        public static NestModel Of(string kind) => All.FirstOrDefault(m => m.Kind == kind) ?? All[0];
+    }
+
     /// <summary>A crow's nest round a mast.</summary>
     public class NestSpec
     {
@@ -12,6 +40,8 @@ namespace ShipBuilder
         /// <summary>1 is the brig's, for a mast of 40 cm radius.</summary>
         public float Size = 1f;
         public float Turn;
+        /// <summary>Which model. Null is the brig's.</summary>
+        public string Kind;
         /// <summary>It came with its mast from the yard, where the sails there now were allowed with it. They still are.</summary>
         public bool CameWithMast;
 
@@ -19,9 +49,10 @@ namespace ShipBuilder
 
         // Those of the game's nests, large and small, go with the cube of their size.
         private const float PriceOfOne = 2000f, LabourOfOne = 2000f, MassOfOne = 160f;
-        public float Price => PriceOfOne * Size * Size * Size;
-        public float Labour => LabourOfOne * Size * Size * Size;
-        public float Mass => MassOfOne * Size * Size * Size;
+        internal NestModel Model => NestModel.Of(Kind);
+        public float Price => Model.Cost * PriceOfOne * Size * Size * Size;
+        public float Labour => Model.Cost * LabourOfOne * Size * Size * Size;
+        public float Mass => Model.Cost * MassOfOne * Size * Size * Size;
 
         /// <summary>The one on this mast, also if it is the game's own.</summary>
         public static NestSpec On(MastSpec mast, ShipLayout layout, IRigCatalog catalog) =>
@@ -34,15 +65,15 @@ namespace ShipBuilder
             return nest;
         }
 
-        /// <summary>One that fits this mast.</summary>
-        public static NestSpec For(MastSpec mast, MastInfo stock)
+        /// <summary>One that fits this mast. Without a model it is one of its own ship's, if she has any.</summary>
+        public static NestSpec For(MastSpec mast, MastInfo stock, NestModel model = null)
         {
-            const float radiusOfOne = 0.4f;
-            float size = Mathf.Clamp(Mathf.Round((stock?.Radius ?? 0.2f) * mast.Scale / radiusOfOne * 20f) / 20f, Smallest, Largest);
+            model = model ?? NestModel.All.FirstOrDefault(m => m.Ship == mast.Template?.Ship) ?? NestModel.All[0];
+            float size = Mathf.Clamp(Mathf.Round((stock?.Radius ?? 0.2f) * mast.Scale / model.Radius * 20f) / 20f, Smallest, Largest);
             // Above the highest sail, if one hangs near the masthead: its yard would swing through the nest.
             const float highest = 0.5f, room = 0.3f;
             float clear = stock == null ? float.MaxValue : mast.Sails.Select(s => stock.Band * mast.Scale - s.Height - room).DefaultIfEmpty(float.MaxValue).Min();
-            return new NestSpec { Size = size, Down = Mathf.Max(highest, Mathf.Min(3.6f * size, clear)) };
+            return new NestSpec { Kind = model.Kind, Size = size, Down = Mathf.Max(highest, Mathf.Min(model.Underside * size, clear)) };
         }
     }
 
@@ -139,48 +170,85 @@ namespace ShipBuilder
     }
 
     /// <summary>
-    /// The nest on the ship: the brig's, as it is all in one piece, with neither ropes nor a ladder that would only fit her.
+    /// The nest on the ship. The models are all in one piece, with neither ropes nor a ladder that would only fit the ship they are from.
     /// </summary>
     internal static class NestBuilder
     {
-        private const int Brig = 50;
-        private const string Place = "structure_container/mast_Back_0/crows_nest_back0";
-        /// <summary>Its underside in the brig's mesh, below her masthead.</summary>
-        private const float Underside = 3.6f;
-
-        private static Transform stock;
-
-        private static Transform Stock()
+        private class Source
         {
-            if (!stock)
-                stock = Resources.FindObjectsOfTypeAll<SaveableObject>().Where(s => s && s.gameObject.scene.IsValid() && s.sceneIndex == Brig)
-                    .Select(s => s.GetComponent<BoatRefs>()).Where(r => r && r.boatModel).Select(r => r.boatModel.Find(Place)).FirstOrDefault(t => t);
-            return stock;
+            public Transform Nest, Mast;
+        }
+
+        private static readonly Dictionary<NestModel, Source> Found = new Dictionary<NestModel, Source>();
+
+        /// <summary>Null if its mod is gone.</summary>
+        private static Source Stock(NestModel model)
+        {
+            if (Found.TryGetValue(model, out Source source) && source.Nest && source.Mast)
+                return source;
+            foreach (BoatRefs ship in Resources.FindObjectsOfTypeAll<SaveableObject>().Where(s => s && s.gameObject.scene.IsValid() && s.sceneIndex == model.Ship)
+                         .Select(s => s.GetComponent<BoatRefs>()).Where(r => r && r.boatModel))
+            {
+                Transform[] parts = ship.boatModel.GetComponentsInChildren<Transform>(true);
+                source = new Source { Nest = parts.FirstOrDefault(t => t.name == model.Part), Mast = parts.FirstOrDefault(t => t.name == model.Mast && t.GetComponent<Mast>()) };
+                if (source.Nest && source.Mast)
+                    return Found[model] = source;
+            }
+            return null;
+        }
+
+        private static List<NestModel> offered;
+        private static float looked;
+
+        /// <summary>Those whose ship is in the game.</summary>
+        public static List<NestModel> Offered()
+        {
+            if (offered == null || Time.unscaledTime > looked + 10f)
+            {
+                looked = Time.unscaledTime;
+                offered = NestModel.All.Where(m => Stock(m) != null).ToList();
+            }
+            return offered;
         }
 
         /// <param name="feet">Where one comes down on deck, in the scene's frame of the walked copy.</param>
         public static void Build(NestSpec spec, Transform spar, Transform walked, List<Transform> feet)
         {
-            if (!Stock())
+            NestModel model = spec.Model;
+            Source stock = Stock(model);
+            if (stock == null) // her mod is gone. It stays in the layout as it is
+                stock = Stock(model = NestModel.All[0]);
+            if (stock == null)
                 return;
-            Transform seen = Holder(spec, spar, spar.gameObject.layer), solid = Holder(spec, walked, spec.CameWithMast ? 0 : walked.gameObject.layer); // sails look out for the mast's layer only
+            Transform seen = Holder(spec, model, spar, spar.gameObject.layer), solid = Holder(spec, model, walked, spec.CameWithMast ? 0 : walked.gameObject.layer); // sails look out for the mast's layer only
             NestEntry entry = null;
-            foreach (MeshFilter part in Stock().GetComponentsInChildren<MeshFilter>(true).Where(p => p.sharedMesh))
+            foreach (MeshFilter part in stock.Nest.GetComponentsInChildren<MeshFilter>(true).Where(p => p.sharedMesh))
             {
-                Transform shown = Part(part.transform, seen);
+                Transform shown = Part(part.transform, stock.Mast, seen);
                 shown.gameObject.AddComponent<MeshFilter>().sharedMesh = part.sharedMesh;
                 shown.gameObject.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
-                Part(part.transform, solid).gameObject.AddComponent<MeshCollider>().sharedMesh = part.sharedMesh;
-                if (entry)
+                Part(part.transform, stock.Mast, solid).gameObject.AddComponent<MeshCollider>().sharedMesh = part.sharedMesh;
+                if (entry || !model.Floor)
                     continue;
                 shown.gameObject.layer = 0;
-                var hit = shown.gameObject.AddComponent<MeshCollider>();
-                hit.convex = true;
-                hit.sharedMesh = part.sharedMesh;
-                hit.isTrigger = true;
+                if (part.sharedMesh.isReadable)
+                {
+                    var hit = shown.gameObject.AddComponent<MeshCollider>();
+                    hit.convex = true;
+                    hit.sharedMesh = part.sharedMesh;
+                    hit.isTrigger = true;
+                }
+                else // a convex shape can't be made of it
+                {
+                    var hit = shown.gameObject.AddComponent<BoxCollider>();
+                    hit.center = part.sharedMesh.bounds.center;
+                    hit.size = part.sharedMesh.bounds.size;
+                    hit.isTrigger = true;
+                }
                 entry = shown.gameObject.AddComponent<NestEntry>();
                 entry.Solid = solid;
                 entry.Size = spec.Size;
+                entry.Model = model;
                 entry.Feet = feet;
             }
         }
@@ -190,21 +258,20 @@ namespace ShipBuilder
 
         private const string HolderName = "crows_nest";
 
-        private static Transform Holder(NestSpec spec, Transform mast, int layer)
+        private static Transform Holder(NestSpec spec, NestModel model, Transform mast, int layer)
         {
             Transform made = new GameObject(HolderName) { layer = layer }.transform;
             made.SetParent(mast, false);
             made.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
             made.localScale = Vector3.one * spec.Size;
-            made.localPosition = new Vector3(0f, 0f, Underside * spec.Size - spec.Down);
+            made.localPosition = new Vector3(0f, 0f, model.Underside * spec.Size - spec.Down);
             return made;
         }
 
-        private static Transform Part(Transform stockPart, Transform holder)
+        private static Transform Part(Transform stockPart, Transform mast, Transform holder)
         {
             Transform made = new GameObject(stockPart.name) { layer = holder.gameObject.layer }.transform;
             made.SetParent(holder, false);
-            Transform mast = Stock().parent;
             made.localPosition = mast.InverseTransformPoint(stockPart.position);
             made.localRotation = Quaternion.Inverse(mast.rotation) * stockPart.rotation;
             return made;
@@ -219,6 +286,7 @@ namespace ShipBuilder
     {
         internal Transform Solid;
         internal float Size;
+        internal NestModel Model;
         internal List<Transform> Feet;
 
         private void Awake() => lookText = "crow's nest";
@@ -268,7 +336,7 @@ namespace ShipBuilder
             for (int i = 0; i < 12; i++)
             {
                 Vector3 around = Quaternion.Euler(0f, 0f, i * 30f) * Vector3.right;
-                Vector3 from = Solid.TransformPoint(around - Vector3.forward * 2.2f); // above its rail
+                Vector3 from = Solid.TransformPoint(around * Model.Out - Vector3.forward * (Model.Underside - 1.4f)); // above its rail
                 List<Vector3> hits = parts.Select(p => p.Raycast(new Ray(from, Vector3.down), out RaycastHit hit, 2f) ? hit.point : (Vector3?)null)
                     .Where(p => p != null).Select(p => p.Value).ToList();
                 if (hits.Count > 0)

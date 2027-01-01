@@ -814,7 +814,7 @@ namespace ShipBuilder
                 return;
             }
             for (int i = 0; i < work.Masts.Count; i++)
-                if (GUILayout.Toggle(work.Masts[i].Name == mastName, $"{i + 1}. {NameOf(work.Masts[i])}", GUI.skin.button))
+                if (GUILayout.Toggle(work.Masts[i].Name == mastName, $"{i + 1}. {NameOf(work.Masts[i])}{Mark(work.Masts[i])}", GUI.skin.button))
                     mastName = work.Masts[i].Name;
             if (GUILayout.Button("Add a mast..."))
             {
@@ -870,8 +870,10 @@ namespace ShipBuilder
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Centreline")) Session.Move(mast, 0f, mast.Foot.z);
             if (GUILayout.Button("Upright")) Session.Place(mast, mast.Foot, Vector3.zero, mast.Turn, mast.Scale);
-            if (GUILayout.Button("On deck"))
-                Session.Place(mast, new Vector3(mast.Foot.x, WinchPlacer.Deck(Session.Hull, mast.Foot + Vector3.down * 3f), mast.Foot.z), mast.Lean, mast.Turn, mast.Scale);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Snap to top deck")) StandAt(mast, WinchPlacer.TopDeck(Session.Hull, mast.Foot));
+            if (GUILayout.Button("Snap to hull")) StandAt(mast, WinchPlacer.Bottom(Session.Hull, mast.Foot));
             GUILayout.EndHorizontal();
             List<MastSpec> others = Session.Work.Masts.Where(m => m != mast && Session.Catalog.Mast(m.Template) != null).ToList();
             if (others.Count > 0 && Session.Catalog.Mast(mast.Template) != null)
@@ -886,6 +888,12 @@ namespace ShipBuilder
                     }
                 GUILayout.EndHorizontal();
             }
+            foreach (MastTemplate top in Session.TopmastsFor(mast))
+                if (GUILayout.Button($"Add {top.Name} on top, {top.Length:0} m{(top.Expansion ? MastTemplate.ExpansionMark : "")}"))
+                {
+                    Session.AddOnTop(mast, top);
+                    Session.Touch();
+                }
             Shrouds(mast);
             Nest(mast);
             if (GUILayout.Button("Take this mast off" + (mast.Sails.Count > 0 ? ", with its sails" : "")))
@@ -903,6 +911,12 @@ namespace ShipBuilder
         }
 
         private bool shroudFields;
+
+        private void StandAt(MastSpec mast, float? height)
+        {
+            if (height != null)
+                Session.Place(mast, new Vector3(mast.Foot.x, height.Value, mast.Foot.z), mast.Lean, mast.Turn, mast.Scale);
+        }
 
         private void Shrouds(MastSpec mast)
         {
@@ -984,6 +998,20 @@ namespace ShipBuilder
                 nestFields = !nestFields;
             if (!nestFields)
                 return;
+            List<NestModel> models = NestBuilder.Offered();
+            if (models.Count > 1)
+            {
+                GUILayout.BeginHorizontal();
+                foreach (NestModel model in models)
+                    if (GUILayout.Toggle(nest.Kind == model.Kind, model.Name, small) && nest.Kind != model.Kind)
+                    {
+                        mast.Nest = NestSpec.For(mast, stock, model);
+                        mast.Nest.Turn = nest.Turn;
+                        Session.Touch();
+                    }
+                GUILayout.EndHorizontal();
+                nest = mast.Nest;
+            }
             float size = nest.Size * 100f;
             if (Number("Below the head", ref nest.Down, 0.5f, stock.Length * mast.Scale * LayoutRules.NestLowest, 0.1f, "m") | Number("Turn", ref nest.Turn, -180f, 180f, 15f, "°"))
                 Session.Touch();
@@ -999,15 +1027,14 @@ namespace ShipBuilder
             }
         }
 
-        private MastGroup? group;
+        private string group, modGroup;
 
-        /// <summary>That of her own main mast, or whatever there is.</summary>
-        private MastGroup OwnGroup()
+        /// <summary>That of the ship in the yard.</summary>
+        private string OwnGroup()
         {
-            float longest = Session.Ship.GetComponentsInChildren<Mast>(true).Where(m => Rig.IsUpright(m) && !m.GetComponent<BuiltMast>())
-                .Select(m => Rig.MastLength(m) * m.transform.lossyScale.z).DefaultIfEmpty(0f).Max();
-            MastGroup own = MastTemplate.SizeOf(longest);
-            return templates.Any(t => t.Group == own) ? own : templates[0].Group;
+            bool modded = MastTemplate.IsModded(Session.Ship);
+            string own = modded ? MastTemplate.NameOf(Session.Ship) : MastTemplate.SizeOf(Session.Ship.GetComponent<SaveableObject>().sceneIndex).ToString();
+            return templates.Any(t => t.Modded == modded && t.Group == own) ? own : templates[0].Group;
         }
 
         private void MastMenu()
@@ -1017,23 +1044,71 @@ namespace ShipBuilder
             if (GUILayout.Button("Back", GUILayout.Width(56f)))
                 addingMast = false;
             GUILayout.EndHorizontal();
+            List<string> sizes = MastTemplate.Groups(templates, false), ships = MastTemplate.Groups(templates, true);
+            bool modded = ships.Contains(group);
             GUILayout.BeginHorizontal();
-            foreach (MastGroup each in templates.Select(t => t.Group).Distinct().OrderBy(g => g))
-                if (GUILayout.Toggle(group == each, each.ToString(), GUI.skin.button) && group != each)
-                {
-                    group = each;
-                    listScroll = Vector2.zero;
-                }
+            foreach (string each in sizes)
+                GroupButton(each, GUI.skin.button);
+            if (ships.Count > 0 && GUILayout.Toggle(modded, "Modded", GUI.skin.button) && !modded)
+                Show(ships.Contains(modGroup) ? modGroup : ships[0]);
             GUILayout.EndHorizontal();
-            BeginOffers(420f);
-            foreach (MastTemplate template in templates.Where(t => t.Group == group).OrderBy(t => t.Length))
-                if (Offered($"{template.Name}, {template.Ship}, {template.Length:0} m{(template.Modded ? ", " + MastTemplate.SizeOf(template.Length).ToString().ToLower() : "")}", template))
-                {
-                    mastName = Session.NewMast(Session.Work, template).Name;
-                    addingMast = false;
-                    Session.Touch();
-                }
+            int rows = 1 + (modded ? GroupButtons(ships) : 0);
+            BeginOffers(Mathf.Max(220f, 440f - rows * 24f));
+            foreach (MastTemplate template in MastTemplate.In(templates, group, false))
+                OfferMast(template);
+            List<MastTemplate> topmasts = MastTemplate.In(templates, group, true);
+            if (topmasts.Count > 0)
+                GUILayout.Label("<b>Topmasts</b>", wrapped);
+            foreach (MastTemplate template in topmasts)
+                OfferMast(template);
             EndOffers();
+        }
+
+        private void OfferMast(MastTemplate template)
+        {
+            if (!Offered(template.Label, template))
+                return;
+            mastName = Session.NewMast(Session.Work, template).Name;
+            addingMast = false;
+            Session.Touch();
+        }
+
+        private void Show(string which)
+        {
+            group = which;
+            if (templates.Any(t => t.Modded && t.Group == which))
+                modGroup = which;
+            listScroll = Vector2.zero;
+        }
+
+        private void GroupButton(string each, GUIStyle style)
+        {
+            if (GUILayout.Toggle(group == each, each, style) && group != each)
+                Show(each);
+        }
+
+        /// <summary>As many to a row as there is room for. Returns the number of rows.</summary>
+        private int GroupButtons(List<string> groups)
+        {
+            const float room = Width - 20f;
+            int rows = 1;
+            float taken = 0f;
+            GUILayout.BeginHorizontal();
+            foreach (string each in groups)
+            {
+                float needs = small.CalcSize(new GUIContent(each)).x + 4f;
+                if (taken > 0f && taken + needs > room)
+                {
+                    GUILayout.EndHorizontal();
+                    GUILayout.BeginHorizontal();
+                    rows++;
+                    taken = 0f;
+                }
+                taken += needs;
+                GroupButton(each, small);
+            }
+            GUILayout.EndHorizontal();
+            return rows;
         }
 
         // ---- Stays ----
@@ -1055,7 +1130,7 @@ namespace ShipBuilder
                 return;
             }
             for (int i = 0; i < work.Stays.Count; i++)
-                if (GUILayout.Toggle(work.Stays[i].Name == stayName, $"{i + 1}. {NameOf(work.Stays[i])}", GUI.skin.button))
+                if (GUILayout.Toggle(work.Stays[i].Name == stayName, $"{i + 1}. {NameOf(work.Stays[i])}{Mark(work.Stays[i])}", GUI.skin.button))
                     stayName = work.Stays[i].Name;
             if (GUILayout.Button("Add a stay..."))
                 addingStay = true;
@@ -1157,7 +1232,7 @@ namespace ShipBuilder
             List<SparSpec> spars = work.Spars().ToList();
             SparSpec spar = spars.FirstOrDefault(s => s.Name == sparName);
             foreach (SparSpec each in spars)
-                if (GUILayout.Toggle(each == spar, $"{NameOf(each)}: {(each.Sails.Count == 0 ? "bare" : each.Sails.Count == 1 ? "1 sail" : each.Sails.Count + " sails")}", GUI.skin.button)
+                if (GUILayout.Toggle(each == spar, $"{NameOf(each)}{Mark(each)}: {(each.Sails.Count == 0 ? "bare" : each.Sails.Count == 1 ? "1 sail" : each.Sails.Count + " sails")}", GUI.skin.button)
                     && each != spar)
                 {
                     sparName = each.Name;
@@ -1403,13 +1478,13 @@ namespace ShipBuilder
         {
             GUILayout.Label("Her helms and pumps. Drag them by their numbers, or pick one here.", wrapped);
             foreach (FittingInfo each in fittings)
-                if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(each.Added || FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}", GUI.skin.button))
+                if (GUILayout.Toggle(each.Key == fittingKey, $"{fittings.IndexOf(each) + 1}. {each.Name}{(each.Added || FittingEdits.SpecOf(Session.Work, each) == null ? "" : ", moved")}{Mark(each)}", GUI.skin.button))
                     fittingKey = each.Key;
             if (toOrder.Count > 0)
                 GUILayout.Label($"She can also have: {string.Join(", ", toOrder.ToArray()).ToLower()}. Order that on the yard's own page of parts, then place it here.", wrapped);
             List<FittingInfo> own = fittings.Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
             foreach (FittingInfo model in own)
-                if (GUILayout.Button(own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower()))
+                if (GUILayout.Button(own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model)))
                 {
                     fittingKey = Session.AddHelm(model).Name;
                     fittings = Session.Fittings();
@@ -1513,6 +1588,12 @@ namespace ShipBuilder
             + (problem.Other != null ? " " + NameOf(problem.Other) : "");
 
         // ---- Small things ----
+
+        /// <summary>For buttons: what Shipyard Expansion put on the game's own ships.</summary>
+        private static string Mark(SparSpec spar) => spar.Template?.Find() is Mast template && template && !template.GetComponent<BuiltMast>()
+            && !MastTemplate.IsModded(template.GetComponentsInParent<BoatRefs>(true)[0]) && MastTemplate.IsExpansion(template) ? MastTemplate.ExpansionMark : "";
+
+        private static string Mark(FittingInfo fitting) => fitting.Key.StartsWith("SE_") ? MastTemplate.ExpansionMark : "";
 
         private string NameOf(SparSpec spar)
         {

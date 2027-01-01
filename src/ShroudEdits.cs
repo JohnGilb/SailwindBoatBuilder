@@ -62,9 +62,20 @@ namespace ShipBuilder
         /// <summary>Finds the feet of a mast's shrouds again. False if there is nowhere for any of them.</summary>
         public static bool Settle(ShipLayout layout, MastSpec mast, ShroudSpec spec, IRigCatalog catalog, IHull hull)
         {
-            float deck = Deck(layout, mast, catalog, hull);
             Vector3 masthead = Top(mast, spec, catalog);
-            List<Vector3> Side(float side)
+            float lowest = Deck(layout, mast, catalog, hull);
+            var rails = new[] { lowest }.Concat(Above(hull, mast.Foot, lowest)).Select(deck => new { Port = Side(-1f, deck), Starboard = Side(1f, deck) }).ToList();
+            List<float> wide = rails.Select(r => r.Port.Count > 0 && r.Starboard.Count > 0 ? r.Starboard.Max(f => f.x) : 0f).ToList();
+            // Through an open hatch one sees down into the hold, where there is no rail, or only the edge of the hatch. Then it
+            // is the highest deck that goes out as far as any: those between have only ledges on the outside of the hull.
+            const float farther = 1f;
+            float widest = wide.Max();
+            int best = wide[0] > 0f && wide[0] > widest - farther ? 0 : wide.FindLastIndex(w => w > widest - farther);
+            spec.Port = rails[best].Port;
+            spec.Starboard = rails[best].Starboard;
+            return wide[best] > 0f;
+
+            List<Vector3> Side(float side, float deck)
             {
                 var feet = new List<Vector3>();
                 for (int i = 0; i < spec.Ropes; i++)
@@ -72,9 +83,16 @@ namespace ShipBuilder
                         feet.Add(foot);
                 return feet;
             }
-            spec.Port = Side(-1f);
-            spec.Starboard = Side(1f);
-            return spec.Port.Count > 0 && spec.Starboard.Count > 0;
+        }
+
+        /// <summary>The decks over this one, from the lowest up.</summary>
+        private static IEnumerable<float> Above(IHull hull, Vector3 foot, float deck)
+        {
+            const float headroom = 1.5f, beside = 0.6f;
+            float last = deck;
+            foreach (float y in hull.Bare(foot.x - beside, foot.z).Concat(hull.Bare(foot.x + beside, foot.z)).OrderBy(y => y).ToList())
+                if (y > last + headroom)
+                    yield return last = y;
         }
 
         /// <summary>After any change: feet follow their masts, and with fit, masts that need shrouds get them.</summary>

@@ -848,9 +848,22 @@ namespace ShipBuilder
                 if (script)
                     DestroyImmediate(script);
             if (!keepFittings)
-                foreach (MeshFilter fitting in copy.GetComponentsInChildren<MeshFilter>(true).ToList())
-                    if (fitting && fitting.transform != copy.transform && fitting != pole && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))
+            {
+                MeshFilter[] all = copy.GetComponentsInChildren<MeshFilter>(true);
+                List<MeshFilter> away = all.Where(f => f.transform != copy.transform && f != pole && ReachesAway(copy.transform, f.transform, f.sharedMesh)).ToList();
+                // Without them there may be no mast left to see: then it is drawn in one mesh with one of them.
+                bool bare = !all.Except(away).Any(f => SparShape.IsSeen(f) && SparShape.Span(copy.transform, f) > MastLength(template) * 0.8f)
+                    && SparShape.Pieces(template.gameObject).Count == 0;
+                foreach (MeshFilter fitting in away.Where(f => f))
+                {
+                    Mesh near = bare && SparShape.IsSeen(fitting)
+                        ? MeshParts.Near(fitting.sharedMesh, copy.transform.worldToLocalMatrix * fitting.transform.localToWorldMatrix, FittingReach) : null;
+                    if (near)
+                        fitting.sharedMesh = near;
+                    else
                         DestroyImmediate(fitting.gameObject);
+                }
+            }
             foreach (GameObject piece in SparShape.Pieces(template.gameObject))
                 CopyPiece(piece, template.transform, copy.transform);
             copy.SetActive(true);
@@ -876,12 +889,12 @@ namespace ShipBuilder
         // ---- Shapes only, for a preview ----
 
         /// <summary>A stock mast as it would look on the ship, in green.</summary>
-        internal static GameObject MastGhost(BoatRefs ship, MastRef template, Vector3 foot, float scale)
+        internal static GameObject MastGhost(BoatRefs ship, MastRef template, Vector3 foot, Vector3 lean, float scale)
         {
             Mast mast = template.Find();
             GameObject holder = Holder(ship.transform);
-            holder.transform.localPosition = foot + Vector3.up * MastLength(mast) * scale;
-            holder.transform.localRotation = Upright;
+            holder.transform.localPosition = foot + StayMath.Turned(lean, Vector3.up * MastLength(mast) * scale);
+            holder.transform.localRotation = Quaternion.Euler(lean) * Upright;
             Transform model = CopyModel(mast, false, holder.transform);
             model.localPosition = Vector3.zero;
             model.localRotation = Quaternion.identity;

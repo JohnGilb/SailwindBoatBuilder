@@ -10,7 +10,7 @@ namespace ShipBuilder.Tests
     /// <summary>A flat deck at 1 m, 4 m wide and 20 m long, with a roof at 3.5 m aft of z = -5.</summary>
     internal class Hull : IHull
     {
-        public List<float> Surfaces(float x, float z) => Mathf.Abs(x) > 2f || Mathf.Abs(z) > 10f ? new List<float>()
+        public virtual List<float> Surfaces(float x, float z) => Mathf.Abs(x) > 2f || Mathf.Abs(z) > 10f ? new List<float>()
             : z < -5f ? new List<float> { 3.5f, 1f, 0.9f } : new List<float> { 1f };
 
         /// <summary>There was a bowsprit from 12 m to 15 m.</summary>
@@ -32,7 +32,7 @@ namespace ShipBuilder.Tests
             { new FittingInfo { Key = "wheel", Name = "Helm", Home = new Vector3(0f, 1f, -3f), Box = new Bounds(new Vector3(0f, 1.6f, -3f), new Vector3(1f, 1.2f, 0.4f)) } };
 
         public List<float> Floors(float x, float z) => Surfaces(x, z);
-        public List<float> Bare(float x, float z) => Surfaces(x, z);
+        public virtual List<float> Bare(float x, float z) => Surfaces(x, z);
 
         /// <summary>The bowsprit has a halyard and a pair of sheets.</summary>
         public List<WinchSpec> WinchesOf(MastRef mast, Line line) => mast.Name != "bowsprit" || line == Line.Middle ? new List<WinchSpec>() : new List<WinchSpec>

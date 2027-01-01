@@ -24,6 +24,8 @@ namespace ShipBuilder.Tests
 
         public virtual bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
 
+        public virtual Joint JointOf(MastRef upper, MastRef lower = null) => null;
+
         public MastInfo Mast(MastRef template) =>
             template?.Name == "bowsprit" ? new MastInfo { Length = 5f, Band = 4f, Below = 0f, Radius = 0.1f } :
             template?.Name == "mast" ? new MastInfo { Name = "main mast", Length = 12f, Band = 10f, Below = 1f, Radius = 0.15f, Price = 1000f, Labour = 200f } : null;

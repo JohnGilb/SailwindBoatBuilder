@@ -49,11 +49,49 @@ namespace ShipBuilder
                         Object.DestroyImmediate(part);
             foreach (Renderer looks in copy.GetComponentsInChildren<Renderer>(true))
             {
-                looks.sharedMaterials = Good;
+                Layer(looks);
                 looks.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 looks.receiveShadows = false;
                 looks.gameObject.layer = 0;
             }
+        }
+
+        /// <summary>
+        /// Both greens on all of it. A renderer puts each material on one part of its mesh, and only what is left over on the last
+        /// part again, so a mesh of several parts needs a second renderer.
+        /// </summary>
+        private static void Layer(Renderer looks)
+        {
+            var skinned = looks as SkinnedMeshRenderer;
+            Mesh mesh = skinned ? skinned.sharedMesh : looks.GetComponent<MeshFilter>()?.sharedMesh;
+            int parts = mesh ? mesh.subMeshCount : 1;
+            if (parts < 2)
+            {
+                looks.sharedMaterials = Good;
+                return;
+            }
+            looks.sharedMaterials = Enumerable.Repeat(InSight, parts).ToArray();
+            var second = new GameObject("behind");
+            second.transform.SetParent(looks.transform, false);
+            Renderer faint;
+            if (skinned)
+            {
+                var copy = second.AddComponent<SkinnedMeshRenderer>();
+                copy.sharedMesh = mesh;
+                copy.bones = skinned.bones;
+                copy.rootBone = skinned.rootBone;
+                copy.localBounds = skinned.localBounds;
+                faint = copy;
+            }
+            else
+            {
+                second.AddComponent<MeshFilter>().sharedMesh = mesh;
+                faint = second.AddComponent<MeshRenderer>();
+            }
+            faint.enabled = looks.enabled;
+            faint.sharedMaterials = Enumerable.Repeat(Behind, parts).ToArray();
+            faint.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            faint.receiveShadows = false;
         }
 
         /// <summary>Something with this mesh alone, in green. The mesh goes when it does.</summary>
@@ -93,10 +131,10 @@ namespace ShipBuilder
         /// <summary>Green, or red for a place that won't do.</summary>
         public static void Dye(GameObject shape, bool good)
         {
-            Material[] dye = good ? Good : Bad;
+            Material[] from = good ? Bad : Good, to = good ? Good : Bad;
             foreach (Renderer looks in shape.GetComponentsInChildren<Renderer>(true))
-                if (looks.sharedMaterial != dye[0])
-                    looks.sharedMaterials = dye;
+                if (from.Contains(looks.sharedMaterial))
+                    looks.sharedMaterials = looks.sharedMaterials.Select(m => m == from[0] ? to[0] : to[1]).ToArray();
         }
 
         private static Material[] Good => new[] { Behind, InSight };

@@ -533,6 +533,35 @@ namespace ShipBuilder
         {
             MastSpec mast = LayoutEdits.AddMast(layout, template.Ref, LayoutEdits.FreeSpot(layout, Hull, Stern, Bow));
             mast.Scale = template.Scale;
+            // A topmast goes on the mast it was made for, if that is here and has none yet.
+            MastRef on = Catalog.JointOf(template.Ref)?.On;
+            MastSpec below = on == null ? null : layout.Masts.FirstOrDefault(m => m != mast && on.Is(m.Template) && IsFree(layout, m, mast));
+            if (below != null)
+                LayoutEdits.Stack(layout, mast, below, Catalog);
+            return mast;
+        }
+
+        private bool IsFree(ShipLayout layout, MastSpec mast, MastSpec but = null) =>
+            !layout.Masts.Any(m => m != but && LayoutEdits.Below(layout, m, Catalog) == mast);
+
+        /// <summary>The topmasts her builders made for this mast, if it has none yet.</summary>
+        public List<MastTemplate> TopmastsFor(MastSpec mast)
+        {
+            if (!IsFree(Work, mast) || !(mast.Template.Find() is Mast stock) || !stock)
+                return new List<MastTemplate>();
+            if (!topmasts.TryGetValue(stock, out List<MastTemplate> made))
+                topmasts[stock] = made = MastTemplate.MadeFor(stock);
+            return made;
+        }
+
+        private readonly Dictionary<Mast, List<MastTemplate>> topmasts = new Dictionary<Mast, List<MastTemplate>>();
+
+        /// <summary>Puts one of those on it.</summary>
+        public MastSpec AddOnTop(MastSpec below, MastTemplate template)
+        {
+            MastSpec mast = LayoutEdits.AddMast(Work, template.Ref, below.Foot);
+            mast.Scale = template.Scale * below.Scale / (Catalog.Mast(below.Template)?.Scale ?? below.Scale);
+            LayoutEdits.Stack(Work, mast, below, Catalog);
             return mast;
         }
 
@@ -545,7 +574,7 @@ namespace ShipBuilder
             MastSpec mast = NewMast(copy, template);
             // With the shrouds it gets by itself. They come first: should that fail, no mast is left standing.
             GameObject shrouds = FitShrouds && ShroudEdits.Required() && ShroudEdits.Lacks(copy, mast, Catalog, Hull) ? ShroudsOf(copy, mast) : null;
-            GameObject ghost = Rig.MastGhost(Ship, mast.Template, mast.Foot, mast.Scale);
+            GameObject ghost = Rig.MastGhost(Ship, mast.Template, mast.Foot, mast.Lean, mast.Scale);
             if (shrouds && ghost)
                 shrouds.transform.SetParent(ghost.transform, true);
             return ghost;

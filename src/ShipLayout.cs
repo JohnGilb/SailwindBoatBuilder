@@ -148,6 +148,8 @@ namespace ShipBuilder
             Name = mast.name;
         }
 
+        public bool Is(MastRef other) => other != null && Ship == other.Ship && Slot == other.Slot && Name == other.Name;
+
         private static readonly Dictionary<string, Mast> Found = new Dictionary<string, Mast>();
         /// <summary>Those that aren't there, as a search goes through everything in the game, and when to look again.</summary>
         private static readonly Dictionary<string, float> Missing = new Dictionary<string, float>();

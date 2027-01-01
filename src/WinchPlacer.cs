@@ -112,12 +112,32 @@ namespace ShipBuilder
             return decks.Count > 0 ? decks.Min() : foot.y;
         }
 
+        /// <summary>
+        /// The highest deck at a place: the main deck, or the roof or poop over it. That of most places around, so that an open hatch,
+        /// a step or a chest beside it doesn't count. Null if she has none there.
+        /// </summary>
+        public static float? TopDeck(IHull hull, Vector3 foot)
+        {
+            var around = new[] { Vector2.zero, new Vector2(0f, -0.6f), new Vector2(0.6f, 0f), new Vector2(-0.6f, 0f), new Vector2(0f, 0.6f) };
+            List<float> tops = around.Select(b => Wide(hull.Bare, foot.x + b.x, foot.z + b.y)).Where(d => d.Count > 0).Select(d => d.Max()).OrderBy(y => y).ToList();
+            return tops.Count == 0 ? (float?)null : tops[tops.Count / 2];
+        }
+
+        /// <summary>Down through the decks to her bottom, as far as the rules let a mast go. Null if there is nothing there.</summary>
+        public static float? Bottom(IHull hull, Vector3 foot)
+        {
+            List<float> floors = hull.Floors(foot.x, foot.z).Where(y => y >= hull.DeepestFoot - LayoutRules.FootReach).ToList();
+            return floors.Count == 0 ? (float?)null : floors.Min();
+        }
+
         /// <summary>The surfaces that go on to a side. A keelson doesn't.</summary>
-        private static List<float> Wide(IHull hull, float x, float z)
+        private static List<float> Wide(IHull hull, float x, float z) => Wide(hull.Surfaces, x, z);
+
+        private static List<float> Wide(System.Func<float, float, List<float>> surfaces, float x, float z)
         {
             const float aside = 0.3f, step = 0.3f;
-            List<float> sides = hull.Surfaces(x - aside, z).Concat(hull.Surfaces(x + aside, z)).ToList();
-            return hull.Surfaces(x, z).Where(y => sides.Any(s => Mathf.Abs(s - y) < step)).ToList();
+            List<float> sides = surfaces(x - aside, z).Concat(surfaces(x + aside, z)).ToList();
+            return surfaces(x, z).Where(y => sides.Any(s => Mathf.Abs(s - y) < step)).ToList();
         }
 
         /// <summary>The lowest surface with room to stand up.</summary>

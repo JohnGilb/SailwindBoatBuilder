@@ -296,7 +296,7 @@ namespace ShipBuilder
         }
     }
 
-    public enum MastGroup { Small, Medium, Large, Modded }
+    public enum VesselSize { Small, Medium, Large }
 
     /// <summary>A mast one can order.</summary>
     public class MastTemplate
@@ -304,25 +304,42 @@ namespace ShipBuilder
         public MastRef Ref;
         public string Ship, Name;
         public float Length, Scale;
-        /// <summary>Not in the base game: from another mod's ship, or added to one of the game's by a mod.</summary>
+        /// <summary>From another mod's ship.</summary>
         public bool Modded;
+        /// <summary>Put on one of the game's own ships by Shipyard Expansion. It is listed with that ship, and marked.</summary>
+        public bool Expansion;
+        public const string ExpansionMark = " [SE]";
 
-        public MastGroup Group => Modded ? MastGroup.Modded : SizeOf(Length);
+        /// <summary>The text on its button, where the group doesn't tell the ship by itself.</summary>
+        public string Label => Name + (Modded ? On != null ? ", on " + On : "" : ", " + Ship) + $", {Length:0} m" + (Expansion ? ExpansionMark : "");
 
-        /// <summary>The limits lie in gaps between the game's own masts.</summary>
-        public static MastGroup SizeOf(float length) => length <= 12f ? MastGroup.Small : length <= 18f ? MastGroup.Medium : MastGroup.Large;
+        /// <summary>The mast it stands on, if it is a topmast. Or null.</summary>
+        public string On;
+        public bool IsTopmast => On != null || Name != null && Name.IndexOf("topmast", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>The game's own go by the size of their ship, and modded ones by the ship herself.</summary>
+        public string Group => Modded ? Ship : SizeOf(Ref.Ship).ToString();
+
+        /// <summary>The groups there are.</summary>
+        public static List<string> Groups(IEnumerable<MastTemplate> all, bool modded) => all.Where(t => t.Modded == modded).Select(t => t.Group).Distinct()
+            .OrderBy(g => modded ? 0 : (int)System.Enum.Parse(typeof(VesselSize), g)).ThenBy(g => g, System.StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>One group as it is listed: ship by ship, the lower masts before the topmasts.</summary>
+        public static List<MastTemplate> In(IEnumerable<MastTemplate> all, string group, bool topmasts) =>
+            all.Where(t => t.Group == group && t.IsTopmast == topmasts).OrderBy(t => t.Ref?.Ship).ThenBy(t => t.Length).ToList();
+
+        /// <summary>From a mod, the ship herself.</summary>
+        public static bool IsModded(BoatRefs ship) => !ShipNames.ContainsKey(ship.GetComponent<SaveableObject>().sceneIndex);
+
+        /// <summary>Of one of the game's own ships.</summary>
+        public static VesselSize SizeOf(int ship) => ship == 10 || ship == 40 || ship == 90 ? VesselSize.Small : ship == 30 || ship == 70 ? VesselSize.Large : VesselSize.Medium;
 
         public static bool IsModded(Mast mast) => IsModded(mast.GetComponentsInParent<BoatRefs>(true)[0], mast);
 
-        private static bool IsModded(BoatRefs ship, Mast mast)
-        {
-            if (!ShipNames.ContainsKey(ship.GetComponent<SaveableObject>().sceneIndex))
-                return true;
-            for (Transform part = mast.transform; part && part != ship.transform; part = part.parent)
-                if (part.name.StartsWith("SE_")) // Shipyard Expansion's
-                    return true;
-            return false;
-        }
+        private static bool IsModded(BoatRefs ship, Mast mast) => IsModded(ship) || IsExpansion(mast);
+
+        /// <summary>Shipyard Expansion puts all its parts for a ship in one object.</summary>
+        public static bool IsExpansion(Component part) => part.GetComponentsInParent<Transform>(true).Any(t => t.name.StartsWith("SE_"));
 
         private static readonly Dictionary<int, string> ShipNames = new Dictionary<int, string>
         {
@@ -343,27 +360,43 @@ namespace ShipBuilder
             return option && !string.IsNullOrEmpty(option.optionName) ? option.optionName : mast.name;
         }
 
-        /// <summary>Every different mast on any ship in the game.</summary>
+        /// <summary>Every different mast on any ship in the game. Two modded ships may have the same one, as each has her own list.</summary>
         public static List<MastTemplate> All()
         {
             var seen = new HashSet<string>();
             var all = new List<MastTemplate>();
-            foreach (BoatRefs ship in Resources.FindObjectsOfTypeAll<BoatRefs>()
+            // The game's own come first: of two alike the later one is left out, and that should be Shipyard Expansion's.
+            foreach (KeyValuePair<BoatRefs, Mast> found in Resources.FindObjectsOfTypeAll<BoatRefs>()
                          .Where(b => b.gameObject.scene.IsValid() && b.GetComponent<SaveableObject>())
-                         .OrderBy(b => b.GetComponent<SaveableObject>().sceneIndex))
-                foreach (Mast mast in ship.GetComponentsInChildren<Mast>(true).Where(CanCopy))
-                {
-                    Mesh mesh = SparShape.Model(mast.gameObject).sharedMesh;
-                    float scale = mast.transform.lossyScale.z;
-                    if (seen.Add(mesh.name + Rig.MastLength(mast).ToString("0.0") + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0")))
-                        all.Add(new MastTemplate
-                        {
-                            Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale,
-                            Modded = IsModded(ship, mast)
-                        });
-                }
+                         .OrderBy(IsModded).ThenBy(b => b.GetComponent<SaveableObject>().sceneIndex)
+                         .SelectMany(b => b.GetComponentsInChildren<Mast>(true).Where(CanCopy).Select(m => new KeyValuePair<BoatRefs, Mast>(b, m)))
+                         .OrderBy(p => IsModded(p.Key)).ThenBy(p => IsExpansion(p.Value)).ToList())
+            {
+                BoatRefs ship = found.Key;
+                Mast mast = found.Value;
+                Mesh mesh = SparShape.Model(mast.gameObject).sharedMesh;
+                float scale = mast.transform.lossyScale.z;
+                string shape = mesh.name + Rig.MastLength(mast).ToString("0.0") + mesh.bounds.size.ToString("0.0") + scale.ToString("0.0");
+                if (IsModded(ship) ? !seen.Contains(shape) && seen.Add(NameOf(ship) + " " + shape) : seen.Add(shape))
+                    all.Add(Of(ship, mast));
+            }
             return all;
         }
+
+        private static MastTemplate Of(BoatRefs ship, Mast mast)
+        {
+            float scale = mast.transform.lossyScale.z;
+            Mast on = StockJoints.Of(mast)?.On.Find();
+            return new MastTemplate
+            {
+                Ref = new MastRef(mast), Ship = NameOf(ship), Name = NameOf(mast), Scale = scale, Length = Rig.MastLength(mast) * scale,
+                Modded = IsModded(ship), Expansion = !IsModded(ship) && IsExpansion(mast), On = on ? NameOf(on) : null
+            };
+        }
+
+        /// <summary>The topmasts that stand on this mast on its own ship.</summary>
+        public static List<MastTemplate> MadeFor(Mast lower) =>
+            StockJoints.MadeFor(lower).Where(CanCopy).Select(m => Of(m.GetComponentsInParent<BoatRefs>(true)[0], m)).ToList();
 
         private static bool CanCopy(Mast mast) =>
             Rig.IsUpright(mast) && !mast.GetComponent<BuiltMast>() && mast.walkColMast && SparShape.Model(mast.gameObject) is MeshFilter model && model

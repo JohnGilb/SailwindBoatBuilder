@@ -46,14 +46,46 @@ namespace ShipBuilder
 
         /// <summary>
         /// Moves, leans, turns or scales a mast. The winches on it go along, whichever sails they work, and so do the points
-        /// where halyards pass it. Its sails keep their size and their place along it.
+        /// where halyards pass it. Its sails keep their size and their place along it. The masts that stand on it go along, too.
         /// </summary>
         public static void Place(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale)
+        {
+            var was = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Scale = mast.Scale };
+            List<MastSpec> chain = layout.CarriedBy(mast.Name + " above", () => Above(layout, mast, catalog)).Where(layout.Masts.Contains).ToList();
+            Dictionary<MastSpec, MastSpec> stood = chain.ToDictionary(m => m, m => new MastSpec { Foot = m.Foot, Lean = m.Lean });
+            var moved = new HashSet<WinchSpec>(); // where masts overlap a winch may count as on both
+            PlaceOne(layout, mast, catalog, foot, lean, turn, scale, moved);
+            foreach (MastSpec above in chain)
+            {
+                // Apart as their sides are, and as far up the lower one as before.
+                Vector3 at = StayMath.OnMast(was, stood[above].Foot) * scale;
+                Vector3 leans = stood[above].Lean;
+                if ((leans - was.Lean).sqrMagnitude < 0.0001f)
+                    leans = lean;
+                else if (lean != was.Lean)
+                    leans = (Quaternion.Euler(lean) * Quaternion.Inverse(Quaternion.Euler(was.Lean)) * Quaternion.Euler(leans)).eulerAngles;
+                PlaceOne(layout, above, catalog, foot + StayMath.Turned(lean, at), leans, above.Turn, above.Scale, moved);
+            }
+        }
+
+        /// <summary>All masts that stand on this one, and on those, from the lowest up.</summary>
+        public static List<MastSpec> Above(ShipLayout layout, MastSpec mast, IRigCatalog catalog)
+        {
+            var chain = new List<MastSpec> { mast };
+            foreach (MastSpec other in layout.Masts.OrderBy(m => m.Foot.y))
+                if (other != mast && chain.Contains(Below(layout, other, catalog)))
+                    chain.Add(other);
+            chain.Remove(mast);
+            return chain;
+        }
+
+        private static void PlaceOne(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, HashSet<WinchSpec> moved)
         {
             MastInfo stock = catalog.Mast(mast.Template);
             var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale };
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
-                : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position)));
+                : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position))).Where(w => !moved.Contains(w)).ToList();
+            moved.UnionWith(fixedToIt);
 
             mast.Nest = NestSpec.On(mast, layout, catalog); // the game's own is shaped for its place too
             mast.Foot = foot;
@@ -134,14 +166,27 @@ namespace ShipBuilder
         }
 
         /// <summary>
-        /// Stands a mast on top of another, at the same lean: a topmast.
+        /// Stands a mast on top of another, at the same lean: a topmast. If it is one on its own ship, it overlaps the lower mast as
+        /// it does there, and stands as far off its side.
         /// </summary>
         public static void Stack(ShipLayout layout, MastSpec mast, MastSpec below, IRigCatalog catalog, float overlap = 1f)
         {
             float length = catalog.Mast(below.Template).Length * below.Scale;
             // Beside the lower mast's head, where they overlap: in front of it, as topmasts stand.
             float ahead = catalog.Mast(below.Template).Radius * below.Scale + catalog.Mast(mast.Template).Radius * mast.Scale;
-            Vector3 foot = below.Foot + StayMath.Turned(below.Lean, new Vector3(0f, length - overlap, ahead));
+            var at = new Vector3(0f, length - overlap, ahead);
+            Joint made = catalog.JointOf(mast.Template, below.Template), joint = made ?? catalog.JointOf(mast.Template);
+            if (joint != null && catalog.Mast(joint.On) is MastInfo on)
+            {
+                MastInfo upper = catalog.Mast(mast.Template), lower = catalog.Mast(below.Template);
+                float grown = mast.Scale / upper.Scale;
+                Vector3 side = joint.Side * grown, way = side.magnitude > 0.05f ? side.normalized : Vector3.forward;
+                side += way * (lower.Radius * below.Scale - on.Radius * on.Scale * grown);
+                // Some masts have a pole above their top that the topmast is fast to. Another may have none.
+                float top = made != null ? 0f : lower.Above * below.Scale - on.Above * on.Scale * grown;
+                at = new Vector3(side.x, length + top - joint.Overlap * grown, side.z);
+            }
+            Vector3 foot = below.Foot + StayMath.Turned(below.Lean, at);
             Place(layout, mast, catalog, foot, below.Lean, mast.Turn, mast.Scale);
         }
 
@@ -203,9 +248,16 @@ namespace ShipBuilder
         /// <summary>The mast this one stands on, high above the deck, or null.</summary>
         public static MastSpec Below(ShipLayout layout, MastSpec mast, IRigCatalog catalog) =>
             layout.Masts.Where(m => m.Foot.y < mast.Foot.y - TopmastRise).OrderByDescending(m => m.Foot.y)
-                .FirstOrDefault(m => catalog.Mast(m.Template) is MastInfo stock && IsOn(m, stock, mast.Foot));
+                .FirstOrDefault(m => Holds(m, mast, catalog));
+
+        /// <summary>The foot of the upper mast is beside the lower one.</summary>
+        public static bool Holds(MastSpec lower, MastSpec upper, IRigCatalog catalog) => catalog.Mast(lower.Template) is MastInfo stock
+            && StayMath.DistanceToMast(lower, stock.Length, upper.Foot) < stock.Radius * lower.Scale + WinchReach
+                + Mathf.Min(TopmastReach, (catalog.Mast(upper.Template)?.Radius ?? 0f) * upper.Scale);
 
         private const float TopmastRise = 2f;
+        /// <summary>A thick one's axis is farther from the mast it is fast to than a winch would be. The widest caps don't count.</summary>
+        private const float TopmastReach = 0.4f;
 
         /// <summary>The nearest mast below this one that carries a square sail, or null.</summary>
         public static MastSpec SquaresBelow(ShipLayout layout, MastSpec mast, IRigCatalog catalog)
@@ -254,7 +306,10 @@ namespace ShipBuilder
             sail.Height = band;
 
             float height = info.Height * sail.ScaleY, lowest = height - reach;
-            foreach (float top in new[] { band }.Concat(spar.Sails.Select(o => Bottom(o, catalog) - Gap)).OrderByDescending(t => t))
+            float highest = spar is MastSpec mast ? band - Clear(layout, mast, height, catalog) : band;
+            if (highest < lowest)
+                highest = band;
+            foreach (float top in new[] { highest, band }.Distinct().Concat(spar.Sails.Select(o => Bottom(o, catalog) - Gap)).OrderByDescending(t => t <= highest).ThenByDescending(t => t))
             {
                 sail.Height = top;
                 if (top <= band && top >= lowest && !spar.Sails.Any(o => LayoutRules.Overlap(sail, o, catalog)))
@@ -266,6 +321,19 @@ namespace ShipBuilder
             sail.Height = band;
             spar.Sails.Add(sail);
             return sail;
+        }
+
+        /// <summary>How far below the masthead a sail starts, to hang clear of the foot of the topmast and of the crow's nest.</summary>
+        private static float Clear(ShipLayout layout, MastSpec mast, float height, IRigCatalog catalog)
+        {
+            const float gap = 0.3f, nestHeight = 1.3f;
+            float length = (catalog.Mast(mast.Template)?.Length ?? 0f) * mast.Scale, down = 0f;
+            foreach (MastSpec topmast in layout.Masts.Where(m => m != mast && Below(layout, m, catalog) == mast))
+                down = Mathf.Max(down, length - StayMath.OnMast(mast, topmast.Foot).y * mast.Scale + gap);
+            NestSpec nest = mast.Nest;
+            if (nest != null && down + height > nest.Down - nestHeight * nest.Size) // else it fits in above
+                down = Mathf.Max(down, nest.Down + gap);
+            return down;
         }
 
         internal static float Bottom(SailSpec sail, IRigCatalog catalog) =>

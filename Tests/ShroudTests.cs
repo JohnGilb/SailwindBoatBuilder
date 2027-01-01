@@ -13,6 +13,7 @@ namespace ShipBuilder.Tests
         /// <summary>The usual 12 m mast, with shrouds in the base game.</summary>
         private class Shrouded : IRigCatalog
         {
+        public Joint JointOf(MastRef upper, MastRef lower = null) => null;
             public bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
             public bool InTheGame = true;
             private readonly Catalog game = new Catalog();
@@ -28,6 +29,41 @@ namespace ShipBuilder.Tests
 
         private static bool Lacks(MastSpec mast, bool inTheGame = true, params SparSpec[] others) =>
             ShroudEdits.Lacks(Make.Layout(others.Concat(new[] { mast }).ToArray()), mast, new Shrouded { InTheGame = inTheGame }, Deck);
+
+        /// <summary>A hatch from 1 m ahead of midships on, 1 m to each side, and a hold 4 m down.</summary>
+        private class Hatched : Hull
+        {
+            private static bool IsOpen(float x, float z) => z > 1f && Mathf.Abs(x) < 1f;
+            public override List<float> Surfaces(float x, float z) => IsOpen(x, z) ? new List<float> { -3f } : base.Surfaces(x, z);
+            public override List<float> Bare(float x, float z) => IsOpen(x, z) ? new List<float> { -3f, 1f } : base.Surfaces(x, z);
+        }
+
+        /// <summary>A main deck at 1 m over a hold, and a cabin roof aft of 5 m.</summary>
+        private class Decked : Hull
+        {
+            public override List<float> Surfaces(float x, float z) => base.Surfaces(x, z).Concat(new[] { -1f, -1.8f, -4f }).ToList();
+        }
+
+        [Test]
+        public void AMastSnapsToTheTopDeckOrTheHull()
+        {
+            var hull = new Decked();
+            Assert.AreEqual(1f, WinchPlacer.TopDeck(hull, new Vector3(0f, -1f, 0f)));
+            Assert.AreEqual(3.5f, WinchPlacer.TopDeck(hull, new Vector3(0f, -1f, -7f)));
+            Assert.AreEqual(1f, WinchPlacer.TopDeck(new Hatched(), new Vector3(0f, -3f, 1.3f))); // beside an open hatch
+            Assert.AreEqual(-1.8f, WinchPlacer.Bottom(hull, new Vector3(0f, 1f, 0f))); // her own masts go down to -2 m
+            Assert.IsNull(WinchPlacer.Bottom(new Hull(), new Vector3(5f, 1f, 0f)));
+        }
+
+        [Test]
+        public void OverAHatchTheyStillGoToTheRail()
+        {
+            MastSpec mast = Make.Mast("m", 3f);
+            mast.Foot = new Vector3(0f, -3f, 3f);
+            ShroudSpec spec = ShroudEdits.For(Make.Layout(mast), mast, new Shrouded(), new Hatched());
+            Assert.IsNotNull(spec);
+            Assert.AreEqual(1f, spec.Port[0].y, 0.001f);
+        }
 
         [Test]
         public void ATallMastNeedsThem() => Assert.IsTrue(Lacks(Make.Mast("m", 0f)));
