@@ -9,27 +9,36 @@ using UnityEngine;
 namespace ShipBuilder
 {
     /// <summary>
-    /// Shortcuts for setting up a playtest: numpad 1 puts the player at the Gold Rock shipyard, 2 puts the small dhow in its
-    /// berth, 3 gives 100,000 of its coins. They change the running game like any other play does, so a save keeps it. Off unless
+    /// Shortcuts for setting up a playtest: numpad 1 puts the player at the Gold Rock shipyard, 2 opens a menu
+    /// of every ship in the world and puts the chosen one in its berth (ShipMenu.cs), 3 gives 100,000 of its coins. They change the running game like any other play does, so a save keeps it. Off unless
     /// the player turns them on in the settings, which works at once.
     /// </summary>
     public class DebugKeys : MonoBehaviour
     {
-        private const int GoldRockPort = 0, SmallDhow = 10, AlAnkh = 0, Coins = 100000;
+        private const int GoldRockPort = 0, AlAnkh = 0, Gold = 3, Coins = 100000;
+
+        /// <summary>How far from its berth the yard's last ship is put, and how far apart they lie there. The game keeps ships still beyond 1000 m.</summary>
+        private const float Roads = 1500f, Apart = 120f;
 
         /// <summary>The island's buildings are only loaded once the player is near.</summary>
         private const float LoadPatience = 60f;
 
         private ConfigEntry<bool> allowed;
+        private ShipMenu menu;
         private bool busy;
 
         /// <summary>
         /// The setting had another name while debug builds had it on. A new one, or it would stay on where it was saved.
         /// </summary>
-        public static void Install(GameObject on, ConfigFile config) =>
-            on.AddComponent<DebugKeys>().allowed = config.Bind("Playtest", "Debug hotkeys", false,
+        public static void Install(GameObject on, ConfigFile config)
+        {
+            var keys = on.AddComponent<DebugKeys>();
+            keys.menu = on.AddComponent<ShipMenu>();
+            keys.menu.Chosen = ship => keys.Travel(ShipToYard(ship));
+            keys.allowed = config.Bind("Playtest", "Debug hotkeys", false,
                 "For testing only: these change the running game, and saving keeps it. Numpad 1: go to the Gold Rock shipyard. "
-                + "Numpad 2: bring the small dhow there. Numpad 3: get 100,000 Al'Ankh Lions.");
+                + "Numpad 2: pick any ship to have there, bought for you if she isn't yours. Numpad 3: get 100,000 Al'Ankh Lions.");
+        }
 
         private void Update()
         {
@@ -40,8 +49,18 @@ namespace ShipBuilder
             if (Input.GetKeyDown(KeyCode.Keypad1))
                 Travel(PlayerToYard());
             if (Input.GetKeyDown(KeyCode.Keypad2))
-                Travel(DhowToYard());
+                ToggleMenu();
         }
+
+        public void ToggleMenu()
+        {
+            if (menu.Open)
+                menu.Close();
+            else if (CanTravel)
+                menu.Show();
+        }
+
+        private bool CanTravel => !busy && !GameState.recovering && !GameState.sleeping && !GameState.inBed && !GameState.currentShipyard && !GameState.inCursorMenu;
 
         public static void GiveCoins()
         {
@@ -52,9 +71,8 @@ namespace ShipBuilder
 
         public void Travel(IEnumerator journey)
         {
-            if (busy || GameState.recovering || GameState.sleeping || GameState.inBed || GameState.currentShipyard || GameState.inCursorMenu)
-                return;
-            StartCoroutine(Run(journey));
+            if (CanTravel)
+                StartCoroutine(Run(journey));
         }
 
         private IEnumerator Run(IEnumerator journey)
@@ -79,6 +97,7 @@ namespace ShipBuilder
                 }
                 yield return next;
             }
+            (journey as IDisposable)?.Dispose(); // its finally blocks, if it failed on the way
             Refs.charController.enabled = true;
             GameState.recovering = false;
             busy = false;
@@ -141,43 +160,140 @@ namespace ShipBuilder
             return desk + Vector3.up * 1.5f;
         }
 
-        private static IEnumerator DhowToYard()
+        private static IEnumerator ShipToYard(SaveableObject ship)
         {
+            if (!Yard() || Aboard(ship) || InBerth(Yard()).Any(Aboard))
+            {
+                IEnumerator ashore = PlayerToYard();
+                while (ashore.MoveNext())
+                    yield return ashore.Current;
+            }
             Shipyard yard = Yard();
-            if (!yard)
-            {
-                Say("Go to Gold Rock first (numpad 1)");
+            if (!yard || !ship)
                 yield break;
-            }
-            SaveableObject dhow = SaveLoadManager.instance.GetCurrentObjects().FirstOrDefault(o => o && o.sceneIndex == SmallDhow && o.GetComponent<BoatRefs>());
-            if (!dhow)
+            string name = ShipMenu.NameOf(ship);
+            // Or the game would switch her off again before she is here.
+            BoatHorizonPerformanceSwitcher switcher = Resources.FindObjectsOfTypeAll<BoatHorizonPerformanceSwitcher>()
+                .FirstOrDefault(s => s.gameObject.scene.IsValid() && s.horizons.Any(h => h && h.transform.parent == ship.transform));
+            bool switching = switcher && switcher.enabled;
+            try
             {
-                Say("The small dhow isn't in this world");
-                yield break;
-            }
-            while (GameState.loadingBoatLocalItems)
-                yield return null;
-            var ropes = dhow.GetComponent<BoatMooringRopes>();
-            ropes.UnmoorAllRopes();
-            ropes.GetAnchorController().ResetAnchor();
-            yield return new WaitForFixedUpdate();
-            yield return new WaitForFixedUpdate();
+                if (switching)
+                    switcher.enabled = false;
+                if (!ship.gameObject.activeSelf)
+                {
+                    // The game's own way, which other mods look out for. She makes fast where she lies as she first wakes, so that comes before the move.
+                    if (switcher)
+                        AccessTools.Method(typeof(BoatHorizonPerformanceSwitcher), "SetHidden").Invoke(switcher,
+                            new object[] { switcher.horizons.First(h => h && h.transform.parent == ship.transform), true });
+                    else
+                        ship.gameObject.SetActive(true);
+                    for (int i = 0; i < 5; i++)
+                        yield return new WaitForFixedUpdate();
+                    yield return null;
+                }
+                while (GameState.loadingBoatLocalItems)
+                    yield return null;
 
-            var body = dhow.GetComponent<Rigidbody>();
-            Transform berth = yard.shipReleasePosition;
-            dhow.transform.SetPositionAndRotation(berth.position, berth.rotation);
-            body.position = berth.position;
-            body.rotation = berth.rotation;
+                foreach (SaveableObject other in InBerth(yard).Where(o => o != ship).ToList())
+                {
+                    CastOff(other);
+                    yield return new WaitForFixedUpdate();
+                    yield return new WaitForFixedUpdate();
+                    Put(other, InRoads(yard, other), yard.shipReleasePosition.rotation);
+                    InTrigger(yard).Remove(other.gameObject);
+                    Say($"{ShipMenu.NameOf(other)} was in the berth:\nput out to sea, {Roads / 1000f:0.0} km off");
+                }
+                CastOff(ship);
+                yield return new WaitForFixedUpdate();
+                yield return new WaitForFixedUpdate();
+                Put(ship, yard.shipReleasePosition.position, yard.shipReleasePosition.rotation);
+                for (int i = 0; i < 10; i++)
+                    yield return new WaitForFixedUpdate();
+                string paid = Buy(ship);
+                Say(yard.GetBoatsInTriggerCount() > 1 ? $"{name} is at the yard, but so is another ship:\nmove that one first" : $"{name} is at the yard{paid}");
+            }
+            finally
+            {
+                if (switching && switcher)
+                    switcher.enabled = true;
+            }
+        }
+
+        /// <summary>At her price, as at her own dock. What the player can't pay is a gift.</summary>
+        private static string Buy(SaveableObject ship)
+        {
+            var sale = ship.GetComponent<PurchasableBoat>();
+            if (!sale || ship.extraSetting)
+                return "";
+            int paid = Mathf.Clamp(PlayerGold.currency[Gold], 0, sale.price);
+            PlayerGold.currency[Gold] += sale.price - paid;
+            var refs = ship.GetComponent<BoatRefs>();
+            Mast[] masts = refs.masts;
+            try
+            {
+                refs.masts = masts.Where(m => m).ToArray(); // Shipyard Expansion leaves gaps, where the game's own way fails
+                sale.PurchaseBoat();
+            }
+            catch (NullReferenceException) when (!ship.extraSetting) // she has no sale sign to take down
+            {
+                PlayerGold.currency[Gold] -= sale.price;
+                ship.extraSetting = true;
+            }
+            finally
+            {
+                refs.masts = masts;
+            }
+            return $",\nbought for {paid} gold";
+        }
+
+        private static void CastOff(SaveableObject ship)
+        {
+            var ropes = ship.GetComponent<BoatMooringRopes>();
+            if (!ropes)
+                return;
+            ropes.UnmoorAllRopes();
+            RopeControllerAnchor anchor = ropes.GetAnchorController();
+            if (anchor)
+                anchor.ResetAnchor();
+        }
+
+        private static void Put(SaveableObject ship, Vector3 at, Quaternion turn)
+        {
+            var body = ship.GetComponent<Rigidbody>();
+            ship.transform.SetPositionAndRotation(at, turn);
+            body.position = at;
+            body.rotation = turn;
             if (!body.isKinematic)
                 body.velocity = body.angularVelocity = Vector3.zero;
             Physics.SyncTransforms();
-            var monitor = dhow.GetComponent<RigidbodySafetyMonitor>();
+            var monitor = ship.GetComponent<RigidbodySafetyMonitor>();
             if (monitor)
                 monitor.ResetSafeState(); // or it takes the jump for a glitch and puts her back
-            for (int i = 0; i < 10; i++)
-                yield return new WaitForFixedUpdate();
-            Say(yard.GetBoatsInTriggerCount() > 1 ? "The dhow is at the yard, but so is another ship:\nmove that one first" : "The dhow is at the yard");
         }
+
+        /// <summary>A free spot off the yard, to seaward.</summary>
+        private static Vector3 InRoads(Shipyard yard, SaveableObject ship)
+        {
+            Vector3 berth = yard.shipReleasePosition.position, seaward = berth - yard.transform.position;
+            seaward.y = 0f;
+            seaward = seaward.magnitude < 1f ? Vector3.forward : seaward.normalized;
+            Vector3 along = Vector3.Cross(Vector3.up, seaward);
+            List<Vector3> taken = ShipMenu.Ships().Where(s => s != ship).Select(s => s.transform.position).ToList();
+            for (int place = 0; ; place++)
+            {
+                Vector3 spot = berth + seaward * Roads + along * place * Apart;
+                if (taken.All(t => new Vector2(t.x - spot.x, t.z - spot.z).magnitude > Apart * 0.9f))
+                    return spot;
+            }
+        }
+
+        private static List<GameObject> InTrigger(Shipyard yard) => (List<GameObject>)AccessTools.Field(typeof(Shipyard), "boatsInTrigger").GetValue(yard);
+
+        private static IEnumerable<SaveableObject> InBerth(Shipyard yard) =>
+            InTrigger(yard).Where(b => b).Select(b => b.GetComponent<SaveableObject>()).Where(s => s);
+
+        private static bool Aboard(SaveableObject ship) => GameState.currentBoat && GameState.currentBoat.IsChildOf(ship.transform);
 
         private static Shipyard Yard() => FindObjectsOfType<ShipyardDocuments>().Select(d => d.shipyard).FirstOrDefault(y => y && y.region == AlAnkh
             && y.isActiveAndEnabled && y.transform.root.name.Contains("gold rock"));
