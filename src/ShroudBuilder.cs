@@ -143,7 +143,7 @@ namespace ShipBuilder
                 return own;
             if (!plain)
                 plain = Resources.FindObjectsOfTypeAll<Material>().Where(IsRope).OrderBy(m => m.name.Length).FirstOrDefault();
-            return plain ? plain : Rig.Reference(ship).GetComponent<MeshRenderer>().sharedMaterial;
+            return plain ? plain : ship.GetComponentsInChildren<MeshRenderer>(true).Select(r => r.sharedMaterial).FirstOrDefault(m => m);
         }
 
         /// <summary>Many round bars in one mesh.</summary>

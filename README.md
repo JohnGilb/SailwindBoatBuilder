@@ -26,8 +26,8 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **Winches:** drag one by its number, or pick a line and click where its winch goes. Sheets move as a pair.
 - **With a hammer, anywhere:** hold one, right click a winch of your ship, and right click where it should go. A green shape shows
   how it will sit. Right click the winch again to leave it where it is. Looking at a sheet's winch, press `.` to move it right
-  opposite the one on the other side. This works on a stock rig too, without building her anew, and on ships whose rig can't be
-  rebuilt. The anchor's winch stays where it is. Without the mod, the winches of a stock rig are back in their old places.
+  opposite the one on the other side. This works on a stock rig too, without building her anew. The anchor's
+  winch stays where it is. Without the mod, the winches of a stock rig are back in their old places.
 - **Shrouds:** masts over 8 m need them, and get them by themselves. Set how many and where, and whether they have rungs to climb.
   If you don't want the rule, set `Require shrouds` to false in the mod's config.
 - **Crow's nests** on any mast, at the height and size you like. Click one from the rungs to climb in, and from inside to get down.
@@ -45,8 +45,9 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - Whatever keeps the rig from being finished is outlined in red. Click a problem to go to it; many have a button that solves them.
 - The yard's **Confirm** keeps the rig. **Cancel**, or leaving, gives the ship back as she came in.
 
-It works on all the game's own ships. Some ships of other mods draw their masts as part of the hull (Swan's and the Harun
-al-Rashid), and those can't be rebuilt; the window says so.
+It works on all the game's own ships, and on ships of other mods whose masts are parts of their own, such as the Harun al-Rashid
+and Lowland Craft's. The rigs of the Swan and the Cygnet are each made in one piece: start those from a bare hull, as their own masts
+can't be copied or moved one by one. The bowsprit goes with the rig.
 
 Building is free, sails included. If you'd like to try prices, set `Charge for building` to true in the mod's config: everything you
 build is then on the yard's bill, at prices worked out from the game's own, and you get half back for what you take off.

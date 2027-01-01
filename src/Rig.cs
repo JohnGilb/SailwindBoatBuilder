@@ -49,6 +49,28 @@ namespace ShipBuilder
             return ship.walkCol && mast.IsChildOf(ship.walkCol) ? ship.walkCol : mast.parent;
         }
 
+        /// <summary>Where our parts go. Not into a rig that is hidden as a whole, nor near it: the Swan's mod drops all masts there but its own.</summary>
+        private Transform Home => wholeRigs.Count > 0 ? refs.transform : reference.transform.parent;
+        private Transform WalkHome => wholeRigs.Count > 0 ? WalkedCopy(refs) : reference.walkColMast.parent;
+
+        private List<Transform> wholeRigs = new List<Transform>();
+
+        /// <summary>It is there, though we hide it.</summary>
+        internal bool HidesWhole(BoatPartOption part) => part && wholeRigs.Any(r => r && part.transform.IsChildOf(r));
+
+        private float nextLook;
+
+        /// <summary>The Swan's mod may switch to another of her rigs by itself, a moment after she is loaded, or show its pieces again.</summary>
+        private void Update()
+        {
+            if (wholeRigs.Count == 0 || Time.unscaledTime < nextLook)
+                return;
+            nextLook = Time.unscaledTime + 0.5f;
+            wholeRigs = WholeRig.Of(refs); // some are only made a while after the ship
+            if (WholeRig.Contents(refs, wholeRigs).Any(p => p.activeSelf))
+                HideStock();
+        }
+
         public static bool IsUpright(Mast mast) => !mast.onlyStaysails && !mast.onlySquareSails;
 
         // ---- Putting on and taking off ----
@@ -59,6 +81,15 @@ namespace ShipBuilder
             ShipLayout stock = StockRig.Capture(ship);
             Bill.NoteStock(ship, stock);
             return Install(ship, stock);
+        }
+
+        /// <summary>A rig of ours to begin with: a copy of her stock rig, or none where that can't be copied.</summary>
+        public static Rig Begin(BoatRefs ship)
+        {
+            if (WholeRig.Of(ship).Count == 0)
+                return Convert(ship);
+            Bill.NoteStock(ship, new ShipLayout());
+            return Install(ship, new ShipLayout());
         }
 
         public static Rig Install(BoatRefs ship, ShipLayout layout)
@@ -125,7 +156,7 @@ namespace ShipBuilder
             var old = ship.GetComponent<Rig>();
             SaveBoatCustomizationData stock = old.stock;
             GiveSlots(ship, layout);
-            old.TakeDown();
+            old.TakeDown(false);
             try
             {
                 Build(ship, layout);
@@ -139,12 +170,14 @@ namespace ShipBuilder
 
         private static void GiveSlots(BoatRefs ship, ShipLayout layout)
         {
+            // Masts of whole rigs that aren't fitted take their slots when they are.
+            var taken = new HashSet<int>(WholeRig.Of(ship).SelectMany(r => r.GetComponentsInChildren<Mast>(true)).Select(m => m.orderIndex));
             foreach (SparSpec spar in layout.Spars().Where(m => m.Slot < 0))
             {
                 IEnumerable<int> free = Enumerable.Range(0, ship.masts.Length).Reverse()
-                    .Where(i => !ship.masts[i] && layout.Spars().All(m => m.Slot != i));
+                    .Where(i => !ship.masts[i] && layout.Spars().All(m => m.Slot != i) && !taken.Contains(i));
                 // The list is made longer to match when the rig is built.
-                spar.Slot = free.Any() ? free.First() : Mathf.Max(ship.masts.Length, layout.Spars().Max(m => m.Slot) + 1);
+                spar.Slot = free.Any() ? free.First() : Mathf.Max(ship.masts.Length, layout.Spars().Max(m => m.Slot) + 1, taken.DefaultIfEmpty(-1).Max() + 1);
             }
         }
 
@@ -154,6 +187,7 @@ namespace ShipBuilder
             rig.refs = ship;
             rig.Layout = layout;
             rig.reference = Reference(ship);
+            rig.wholeRigs = WholeRig.Of(ship);
             foreach (Mast mast in ship.masts.Where(m => m && m.sails != null && rig.Hides(m)))
                 mast.RemoveAllSails();
             rig.HideStock();
@@ -234,7 +268,7 @@ namespace ShipBuilder
         }
 
         /// <summary>Clears our parts away, so that the game can load the ship's customization afresh.</summary>
-        internal void TakeDown()
+        internal void TakeDown(bool forGood = true)
         {
             foreach (Mast mast in Masts)
             {
@@ -267,6 +301,12 @@ namespace ShipBuilder
                 fitting.PutBack();
             foreach (GameObject part in hidden.Where(p => p))
                 part.SetActive(true);
+            // If another rig was chosen meanwhile, its mod sorts out which pieces belong to it once it is switched on.
+            foreach (GameObject whole in wholeRigs.Where(r => forGood && r && r.gameObject.activeSelf && r.GetComponent<BoatPartOption>()).Select(r => r.gameObject))
+            {
+                whole.SetActive(false);
+                whole.SetActive(true);
+            }
             Hull.RigChanged();
             DestroyImmediate(this);
         }
@@ -327,18 +367,35 @@ namespace ShipBuilder
         // ---- The stock rig ----
 
         /// <summary>Bowsprits stay: they are part of the hull's fittings.</summary>
-        public bool Hides(Mast mast) => !mast.GetComponent<BuiltMast>() && !mast.onlySquareSails;
+        public bool Hides(Mast mast) => !mast.GetComponent<BuiltMast>() && (!mast.onlySquareSails || IsInWhole(mast));
+
+        private bool IsInWhole(Mast mast) => WholeRig.Holds(wholeRigs, mast);
+
+        private readonly Dictionary<Mast, List<GameObject>> pieces = new Dictionary<Mast, List<GameObject>>();
+
+        private List<GameObject> PiecesOf(Mast mast)
+        {
+            if (!pieces.TryGetValue(mast, out List<GameObject> found))
+                pieces[mast] = found = SparShape.Pieces(mast.gameObject);
+            return found;
+        }
 
         public void HideStock()
         {
-            foreach (Mast mast in refs.GetComponentsInChildren<Mast>(true).Where(Hides))
+            Mast[] kept = Layout.Masts.Where(m => m.KeepFittings).Select(m => m.Template.Find()).Where(m => m).ToArray();
+            // A mast that isn't on her may list the same shrouds.
+            var stays = new HashSet<GameObject>(kept.Select(m => m.GetComponent<BoatPartOption>()).Where(o => o && o.childOptions != null).SelectMany(o => o.childOptions));
+            foreach (Mast mast in refs.GetComponentsInChildren<Mast>(true).Where(m => Hides(m) && !IsInWhole(m)))
             {
                 mast.gameObject.SetActive(false);
                 if (mast.walkColMast)
                     mast.walkColMast.gameObject.SetActive(false);
                 var option = mast.GetComponent<BoatPartOption>();
-                if (option && option.childOptions != null && !Layout.Masts.Any(m => m.KeepFittings && m.Template.Find() == mast))
-                    foreach (GameObject child in option.childOptions.Where(c => c))
+                if (kept.Contains(mast)) // its shrouds stay, but ours has a copy of its pole
+                    foreach (GameObject piece in PiecesOf(mast))
+                        piece.SetActive(false);
+                else if (option && option.childOptions != null)
+                    foreach (GameObject child in option.childOptions.Where(c => c && !stays.Contains(c)))
                     {
                         child.SetActive(false);
                         var fitting = child.GetComponent<BoatPartOption>();
@@ -346,7 +403,7 @@ namespace ShipBuilder
                             fitting.walkColObject.SetActive(false);
                     }
             }
-            foreach (GameObject part in RigOnTheHull().Where(p => p.activeSelf))
+            foreach (GameObject part in RigOnTheHull().Concat(WholeRig.Contents(refs, wholeRigs)).Where(p => p.activeSelf).ToList())
             {
                 if (!hidden.Contains(part))
                     hidden.Add(part);
@@ -526,7 +583,7 @@ namespace ShipBuilder
         {
             var made = new GameObject(spec.Name) { layer = reference.gameObject.layer };
             made.SetActive(false);
-            made.transform.SetParent(reference.transform.parent, false);
+            made.transform.SetParent(Home, false);
             made.transform.SetPositionAndRotation(top, facing);
             return made;
         }
@@ -692,7 +749,7 @@ namespace ShipBuilder
 
             Quaternion turn = Quaternion.Euler(0f, 0f, spec.Turn);
             // A topmast may share the one of the mast below it (the Starling's). That is of another shape, and has the other's shrouds.
-            bool shared = !template.GetComponent<MeshFilter>() && template.walkColMast.name != template.name;
+            bool shared = !template.GetComponent<MeshFilter>() && template.walkColMast.name != template.name && PiecesOf(template).Count == 0;
             MeshCollider source = shared ? null : template.walkColMast.GetComponent<MeshCollider>();
             if (source && source.sharedMesh.isReadable)
             {
@@ -736,7 +793,7 @@ namespace ShipBuilder
         {
             Transform from = reference.transform, to = reference.walkColMast;
             var twin = new GameObject(spec.Name) { layer = to.gameObject.layer };
-            twin.transform.SetParent(to.parent, false);
+            twin.transform.SetParent(WalkHome, false);
             twin.transform.position = to.TransformPoint(from.InverseTransformPoint(top));
             twin.transform.rotation = to.rotation * Quaternion.Inverse(from.rotation) * facing;
             return twin;
@@ -747,7 +804,7 @@ namespace ShipBuilder
         /// has moved they would end in the air. Flags are cloth, not plain meshes, and stay.
         /// </summary>
         /// <summary>Something of a stock mast's own goes down from it to the ship's side.</summary>
-        internal static bool HasRopesToTheSide(Mast mast) => mast.GetComponentsInChildren<MeshFilter>(true).Any(m =>
+        internal static bool HasRopesToTheSide(Mast mast) => SparShape.ListsRopesToTheSide(mast.gameObject, MastLength(mast)) || mast.GetComponentsInChildren<MeshFilter>(true).Any(m =>
             m.transform != mast.transform && !m.GetComponentInParent<Sail>() && ReachesAway(mast.transform, m.transform, m.sharedMesh)
             && Quaternion.Inverse(mast.transform.rotation) * m.transform.TransformVector(m.sharedMesh.bounds.size) is Vector3 size
             && Mathf.Abs(size.z) > MastLength(mast) * 0.4f);
@@ -794,8 +851,26 @@ namespace ShipBuilder
                 foreach (MeshFilter fitting in copy.GetComponentsInChildren<MeshFilter>(true).ToList())
                     if (fitting && fitting.transform != copy.transform && fitting != pole && ReachesAway(copy.transform, fitting.transform, fitting.sharedMesh))
                         DestroyImmediate(fitting.gameObject);
+            foreach (GameObject piece in SparShape.Pieces(template.gameObject))
+                CopyPiece(piece, template.transform, copy.transform);
             copy.SetActive(true);
             return copy.transform;
+        }
+
+        /// <summary>Only what one sees of it, as it is to the mast.</summary>
+        private static void CopyPiece(GameObject piece, Transform mast, Transform copy)
+        {
+            var made = new GameObject(piece.name) { layer = piece.layer };
+            made.transform.SetParent(copy, false);
+            made.transform.localPosition = mast.InverseTransformPoint(piece.transform.position);
+            made.transform.localRotation = Quaternion.Inverse(mast.rotation) * piece.transform.rotation;
+            made.transform.localScale = piece.transform.lossyScale / mast.lossyScale.z;
+            made.AddComponent<MeshFilter>().sharedMesh = piece.GetComponent<MeshFilter>().sharedMesh;
+            var looks = made.AddComponent<MeshRenderer>();
+            var of = piece.GetComponent<MeshRenderer>();
+            looks.sharedMaterials = of.sharedMaterials;
+            looks.shadowCastingMode = of.shadowCastingMode;
+            looks.receiveShadows = of.receiveShadows;
         }
 
         // ---- Shapes only, for a preview ----
@@ -913,7 +988,7 @@ namespace ShipBuilder
             };
             if (spec.SheetPoint != null)
             {
-                lines.SheetPoint = Point(reference.transform.parent, "sheet point, " + mast.name, Vector3.zero);
+                lines.SheetPoint = Point(Home, "sheet point, " + mast.name, Vector3.zero);
                 lines.SheetPoint.position = refs.transform.TransformPoint(spec.SheetPoint.At);
                 mounts.Add(lines.SheetPoint.gameObject);
             }
@@ -989,7 +1064,7 @@ namespace ShipBuilder
             // A winch turns by its own local angles, so the mount carries the way it faces.
             var mount = new GameObject("winch mount, " + mast.name + " " + line);
             mount.SetActive(false);
-            mount.transform.SetParent(reference.transform.parent, false);
+            mount.transform.SetParent(Home, false);
             mount.transform.position = refs.transform.TransformPoint(spec.Position);
             mount.transform.rotation = refs.transform.rotation * Quaternion.Euler(spec.Angles);
 

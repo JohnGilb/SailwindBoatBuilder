@@ -8,10 +8,15 @@ namespace ShipBuilder
     /// <summary>Writes a ship's stock rig down as a layout, so that building it gives the same ship.</summary>
     public static class StockRig
     {
-        /// <summary>Why this ship's rig can't be copied, or null.</summary>
-        public static string Obstacle(BoatRefs ship) =>
-            ship.masts.Any(m => m && m.gameObject.activeSelf && !m.onlySquareSails && !m.GetComponent<BuiltMast>() && !HasMesh(m))
-                ? "her masts are made as part of her hull, so they can't be taken off or copied" : null;
+        /// <summary>Why this ship's rig can't be copied, or null. With a whole rig she can still be started from a bare hull.</summary>
+        public static string Obstacle(BoatRefs ship) => WholeRig.Of(ship).Count > 0 ? "her rig is made in one piece, so its masts can't be copied one by one"
+            : HasMastsInHull(ship) ? "her masts are made as part of her hull, so they can't be taken off or copied" : null;
+
+        /// <summary>Why nothing can be built on this ship, or null.</summary>
+        public static string BareObstacle(BoatRefs ship) => WholeRig.Of(ship).Count > 0 ? null : Obstacle(ship);
+
+        private static bool HasMastsInHull(BoatRefs ship) =>
+            ship.masts.Any(m => m && m.gameObject.activeSelf && !m.onlySquareSails && !m.GetComponent<BuiltMast>() && !HasMesh(m));
 
         private static bool HasMesh(Mast mast) => SparShape.Model(mast.gameObject);
 
@@ -37,8 +42,8 @@ namespace ShipBuilder
             return layout;
         }
 
-        /// <summary>The fitted bowsprits that take a sail.</summary>
-        public static IEnumerable<Mast> Bowsprits(BoatRefs ship) => ship.GetComponentsInChildren<Mast>(true).Where(m =>
+        /// <summary>The fitted bowsprits that take a sail. With a whole rig there is none left, as it belongs to that.</summary>
+        public static IEnumerable<Mast> Bowsprits(BoatRefs ship) => WholeRig.Of(ship).Count > 0 ? new Mast[0] : ship.GetComponentsInChildren<Mast>(true).Where(m =>
             m.onlySquareSails && !m.GetComponent<BuiltMast>() && m.mastReefAtt != null && m.mastReefAtt.Length > 0 && m.mastReefAtt[0]
             && m.reefWinch != null && m.reefWinch.Length > 0 && IsFitted(ship, m));
 

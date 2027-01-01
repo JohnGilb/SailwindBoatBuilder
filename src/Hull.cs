@@ -135,7 +135,7 @@ namespace ShipBuilder
 
         private HashSet<Transform> drawnTwins;
 
-        /// <summary>Masts that are drawn as part of her hull. They count as hull where we can't measure them.</summary>
+        /// <summary>Those of masts we can measure. The others count as hull.</summary>
         private HashSet<Transform> DrawnTwins => drawnTwins ?? (drawnTwins = MastTwins(m => SparShape.Model(m.gameObject) || m.GetComponent<BuiltMast>()));
 
         /// <summary>As Hit, but her masts that are part of the hull mesh are there too.</summary>
@@ -255,7 +255,7 @@ namespace ShipBuilder
         /// <summary>Also those that aren't fitted. Some raked masts for staysails count as stays in the game, but not here.</summary>
         public static IEnumerable<Mast> StockStays(BoatRefs ship) => ship.GetComponentsInChildren<Mast>(true).Where(m =>
         {
-            if (!m.onlyStaysails || m.GetComponent<BuiltMast>() || !m.GetComponent<MeshFilter>() || !m.GetComponent<MeshFilter>().sharedMesh)
+            if (!m.onlyStaysails || m.GetComponent<BuiltMast>() || !SparShape.Model(m.gameObject))
                 return false;
             StayMath.EndsOf(ship.transform, m, out Vector3 upper, out Vector3 lower);
             return StayMath.CantCarry(upper, lower) == null;
@@ -367,7 +367,7 @@ namespace ShipBuilder
 
         private static bool CanCopy(Mast mast) =>
             Rig.IsUpright(mast) && !mast.GetComponent<BuiltMast>() && mast.walkColMast && SparShape.Model(mast.gameObject) is MeshFilter model && model
-            && model.GetComponent<MeshRenderer>() && mast.mastReefAtt != null && mast.mastReefAtt.Length > 0 && mast.mastReefAtt[0]
+            && model.GetComponentInChildren<MeshRenderer>(true) && mast.mastReefAtt != null && mast.mastReefAtt.Length > 0 && mast.mastReefAtt[0]
             && mast.mastHeight > 0f;
     }
 }
