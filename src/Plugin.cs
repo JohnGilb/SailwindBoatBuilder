@@ -12,7 +12,7 @@ namespace ShipBuilder
     public class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.zorkinian.shipbuilder";
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
 
         private const int Tries = 3;
 
