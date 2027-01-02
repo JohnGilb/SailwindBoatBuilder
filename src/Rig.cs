@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using UnityEngine;
 
 namespace ShipBuilder
@@ -1007,6 +1008,11 @@ namespace ShipBuilder
             Vector3 was = frame.localScale, at = frame.localPosition;
             frame.localScale = square ? new Vector3(sail.ScaleZ, sail.ScaleY, sail.ScaleZ) : Vector3.one * sail.ScaleY;
             frame.localPosition = new Vector3(at.x / was.x * frame.localScale.x, 0f, at.z / was.y * frame.localScale.y);
+            if (FitsItself(copy) && !LetFit(made, mast, sail, down, holder.transform))
+            {
+                Destroy(holder);
+                return null;
+            }
             var reefing = copy.GetComponent<ReefEffectAnimUniversal>();
             if (reefing && reefing.furledSail)
                 DestroyImmediate(reefing.furledSail.gameObject);
@@ -1016,6 +1022,35 @@ namespace ShipBuilder
             Ghost.Paint(holder);
             holder.SetActive(true);
             return holder;
+        }
+
+        /// <summary>
+        /// More Sailwind Sails keeps its gaffs and spritsails as they were drawn, 24 m high and lying down. A script on the sail
+        /// gives them their size and place on the mast.
+        /// </summary>
+        private static bool FitsItself(GameObject sail) => sail.GetComponents<MonoBehaviour>().Any(c => c
+            && c.GetType().FullName.StartsWith("MoreSailwindSails.") && AccessTools.Method(c.GetType(), "Refresh", new Type[0]) != null);
+
+        /// <summary>
+        /// Hangs a sail on the mast for a moment, set, so that its own script fits it, and takes it back before anything else of
+        /// it runs. False if the mast is not there to be measured.
+        /// </summary>
+        private static bool LetFit(Sail sail, Mast mast, SailSpec spec, float down, Transform back)
+        {
+            if (!mast.gameObject.activeInHierarchy)
+                return false;
+            sail.cloth.transform.parent.localScale = new Vector3(spec.ScaleY, spec.ScaleY, spec.ScaleZ);
+            sail.ChangeInstallHeight(mast.mastHeight - down - sail.GetCurrentInstallHeight());
+            sail.currentUnroll = 1f;
+            sail.shipRigidbody = mast.shipRigidbody;
+            var cloth = sail.cloth.GetComponent<SkinnedMeshRenderer>();
+            Mesh shape = cloth.sharedMesh;
+            sail.transform.SetParent(mast.transform, false); // wakes it, and that fits it
+            sail.transform.SetParent(back, false);
+            sail.transform.localPosition = Vector3.zero;
+            sail.transform.localRotation = Quaternion.identity;
+            cloth.sharedMesh = shape; // it made one of its own, which goes with its script
+            return true;
         }
 
         /// <summary>Winches like these, in green. PoseWinches puts them in their places.</summary>
