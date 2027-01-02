@@ -119,8 +119,10 @@ namespace ShipBuilder
             if (Session == null)
                 showDesigns = false;
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
+            {
                 Session = new EditSession(yard);
                 othersHelms = null;
+            }
             OverWindow = (Open ? window : launcher).Contains(Mouse);
             PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? pointedPulley?.At ?? FirstFoot() ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
             HasMouse = dragging != null || OverWindow || PointedAt != null || Open && pointed != null;
