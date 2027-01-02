@@ -217,7 +217,7 @@ namespace ShipBuilder
             {
                 // The shape stays as long as the line does, and goes along with the mouse.
                 List<WinchSpec> winches = pointedWinch == null ? null : Session.WinchesFor(need, pointedWinch);
-                Follow(winches != null, new Offer { Thing = need.Line, Spar = need.Spar.Name + " " + lineSail + (Session.Pairs ? " pair" : ""), Generation = Session.Generation },
+                Follow(winches != null, new Offer { Thing = need.Line, Spar = need.Spar.Name + " " + lineSail + (Session.Pairs ? " pair " : " ") + (winches == null ? "" : Session.Catalog.KindOf(winches[0]).ToString()), Generation = Session.Generation },
                     () => Session.Preview(winches), shape =>
                     {
                         Rig.PoseWinches(shape, winches);
@@ -653,7 +653,7 @@ namespace ShipBuilder
                 StopPlacing();
                 return;
             }
-            pointedWinch = OverCorner ? null : Session.PickWinch(MouseRay, need, Snap);
+            pointedWinch = OverCorner ? null : Session.PickWinch(MouseRay, need, Snap, Session.CanChooseKind ? placeKind : null);
             if (pointedWinch == null || !Input.GetMouseButtonDown(0))
                 return;
             Session.Put(need, pointedWinch);
@@ -1482,6 +1482,8 @@ namespace ShipBuilder
             {
                 GUILayout.Label("<b>Click where the winch goes</b>\n\nOn a mast, its fife rail, the deck, a rail or a wall. It snaps to eight places round a mast, to the "
                                 + "height of the winches there, to where her builders put such winches and to the centreline; hold Shift to go without.", wrapped);
+                if (Session.CanChooseKind)
+                    placeKind = KindButtons(chosen, placeKind, true);
                 if (GUILayout.Button("Back"))
                     StopPlacing();
             }
@@ -1502,17 +1504,39 @@ namespace ShipBuilder
             GUILayout.EndHorizontal();
         }
 
+        /// <summary>What the next winches that one places are. Null: what suits the place.</summary>
+        private WinchKind? placeKind;
+
+        private WinchKind? KindButtons(Need need, WinchKind? now, bool any)
+        {
+            WinchKind? picked = now;
+            GUILayout.BeginHorizontal();
+            if (any && GUILayout.Toggle(now == null, "As it suits", GUI.skin.button) && now != null)
+                picked = null;
+            foreach (WinchKind kind in new[] { WinchKind.Winch, WinchKind.Loops })
+                if (Session.ModelOf(need, kind) != null && GUILayout.Toggle(now == kind, WinchKinds.NameOf(kind), GUI.skin.button) && now != kind)
+                    picked = kind;
+            GUILayout.EndHorizontal();
+            return picked;
+        }
+
         private void WinchFields(Need need)
         {
             WinchSpec winch = need.Winch;
             GUILayout.Label("The winch is " + Where(winch) + ".", wrapped);
+            WinchKind kind = Session.Catalog.KindOf(winch);
+            if (Session.CanChooseKind && KindButtons(need, kind, false) is WinchKind other && other != kind)
+            {
+                Session.SetKind(need, other);
+                return;
+            }
             MastSpec mast = WinchSpots.MastUnder(Session.Work, Session.Catalog, winch), railed = RailEdits.Under(Session.Work, Session.Catalog, winch.Position);
             if (railed != null)
             {
                 RailFrame rail = RailFrame.Of(railed, Session.Catalog.Mast(railed.Template));
                 float along = rail.Along(winch.Position);
                 if (Number("Along the rail", ref along, -rail.Most, rail.Most, 0.05f, "m"))
-                    Session.Put(need, rail.Winch(winch, along, RailEdits.IsForRails(Session.Catalog, winch)));
+                    Session.Put(need, RailEdits.On(rail, Session.Catalog, winch, along, RailEdits.IsForRails(Session.Catalog, winch)));
             }
             else if (mast != null)
             {

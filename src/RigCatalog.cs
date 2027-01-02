@@ -73,6 +73,11 @@ namespace ShipBuilder
         /// <summary>From what a winch of this kind is mounted on to its origin.</summary>
         float Depth(WinchSpec winch);
 
+        WinchKind KindOf(WinchSpec winch);
+
+        /// <summary>A winch of this kind for such a line from any ship that has one, or null.</summary>
+        WinchSpec Elsewhere(WinchKind kind, WinchSpec.List line);
+
         /// <summary>This stock mast has a crow's nest that the yard fitted.</summary>
         /// <param name="all">All of the ship's masts. The nest may be on one below.</param>
         bool HasNest(MastRef template, IEnumerable<MastRef> all);
@@ -215,18 +220,61 @@ namespace ShipBuilder
             const float usual = 0.08f;
             if (winch.Mast == null)
                 return WinchSpots.Gap; // no real one: PulleySpots.AsWinch
-            string key = KeyOf(winch.Mast) + "/" + winch.From + "/" + winch.Index;
+            string key = KeyOf(winch);
             if (depths.TryGetValue(key, out float known))
                 return known;
-            Mast mast = winch.Mast.Find();
-            GPButtonRopeWinch[] list = mast ? WinchSpec.ListOf(mast, winch.From) : null;
-            GPButtonRopeWinch made = list != null && winch.Index >= 0 && winch.Index < list.Length ? list[winch.Index] : null;
+            GPButtonRopeWinch made = Find(winch);
             if (!made)
                 return usual;
             Matrix4x4 to = Matrix4x4.TRS(made.transform.position, made.transform.rotation, Vector3.one).inverse; // as large as it is, as its copies are
             float? back = WinchSeat.BackOf(made.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh && f.GetComponent<MeshRenderer>())
                 .Select(f => Reach(f.sharedMesh.bounds, to * f.transform.localToWorldMatrix)));
             return depths[key] = back == null ? usual : back.Value - WinchSeat.Bite;
+        }
+
+        private static string KeyOf(WinchSpec winch) => KeyOf(winch.Mast) + "/" + winch.From + "/" + winch.Index;
+
+        private static GPButtonRopeWinch Find(WinchSpec winch)
+        {
+            Mast mast = winch.Mast.Find();
+            GPButtonRopeWinch[] list = mast ? WinchSpec.ListOf(mast, winch.From) : null;
+            return list != null && winch.Index >= 0 && winch.Index < list.Length ? list[winch.Index] : null;
+        }
+
+        private readonly Dictionary<string, WinchKind> kinds = new Dictionary<string, WinchKind>();
+
+        public WinchKind KindOf(WinchSpec winch)
+        {
+            if (winch?.Mast == null)
+                return WinchKind.Winch;
+            string key = KeyOf(winch);
+            if (kinds.TryGetValue(key, out WinchKind known))
+                return known;
+            GPButtonRopeWinch made = Find(winch);
+            return !made ? WinchKind.Winch // its mod may be gone
+                : kinds[key] = WinchKinds.Of(made.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh).Select(f => f.sharedMesh.name));
+        }
+
+        private readonly Dictionary<string, WinchSpec> elsewhere = new Dictionary<string, WinchSpec>();
+
+        public WinchSpec Elsewhere(WinchKind kind, WinchSpec.List line)
+        {
+            string key = kind + "/" + line;
+            if (elsewhere.TryGetValue(key, out WinchSpec known))
+                return known;
+            const int brig = 50; // in the game itself, so that it is always there
+            IEnumerable<BoatRefs> ships = SaveLoadManager.instance.GetCurrentObjects().Where(s => s).Select(s => s.GetComponent<BoatRefs>()).Where(b => b && b.masts != null);
+            List<Mast> masts = ships.OrderBy(b => b.GetComponent<SaveableObject>().sceneIndex == brig ? 0 : 1).SelectMany(b => b.masts).Where(m => m && !m.GetComponent<BuiltMast>()).Distinct().ToList();
+            return elsewhere[key] = (kind == WinchKind.Loops ? masts.Select(m => RailParts.Of(m)?.Info).Where(r => r != null).SelectMany(r => r.Places) : new WinchSpec[0])
+                .Concat(masts.SelectMany(m => All(m, line))).FirstOrDefault(w => KindOf(w) == kind);
+        }
+
+        private static IEnumerable<WinchSpec> All(Mast mast, WinchSpec.List line)
+        {
+            GPButtonRopeWinch[] list = WinchSpec.ListOf(mast, line) ?? new GPButtonRopeWinch[0];
+            for (int i = 0; i < list.Length; i++)
+                if (list[i])
+                    yield return new WinchSpec { Mast = new MastRef(mast), From = line, Index = i };
         }
 
         /// <summary>From where to where a box goes along the z axis of another frame.</summary>

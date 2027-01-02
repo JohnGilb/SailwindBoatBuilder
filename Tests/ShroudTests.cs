@@ -20,6 +20,8 @@ namespace ShipBuilder.Tests
             public SailInfo Sail(int prefab) => game.Sail(prefab);
             public float Timber(MastRef template, float degrees, float up) => game.Timber(template, degrees, up);
             public float Depth(WinchSpec winch) => game.Depth(winch);
+            public WinchKind KindOf(WinchSpec winch) => game.KindOf(winch);
+            public WinchSpec Elsewhere(WinchKind kind, WinchSpec.List line) => game.Elsewhere(kind, line);
 
             public MastInfo Mast(MastRef template)
             {

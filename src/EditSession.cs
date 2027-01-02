@@ -913,18 +913,23 @@ namespace ShipBuilder
         // ---- Winches ----
 
         /// <summary>Where the winch of a line would go if the mouse let go of it here, or null.</summary>
-        public WinchSpec PickWinch(Ray mouse, Need need, bool snap)
+        /// <param name="kind">What the player wants there. Null: what belongs on a fife rail, and elsewhere what it is.</param>
+        public WinchSpec PickWinch(Ray mouse, Need need, bool snap, WinchKind? kind = null)
         {
             Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
-            // One of a fife rail's is an ordinary one again elsewhere.
-            WinchSpec model = need.Winch == null || RailEdits.IsForRails(Catalog, need.Winch) ? Model(need.Line) ?? need.Winch : need.Winch;
+            // One that is moved off a fife rail is no longer of its kind, and one that is moved on it is. Else it stays what it is.
+            bool railed = need.Winch != null && RailEdits.Under(Work, Catalog, need.Winch.Position) != null;
+            WinchSpec model = kind != null ? ModelOf(need, kind.Value)
+                : need.Winch == null || railed && RailEdits.IsForRails(Catalog, need.Winch) ? Model(need.Line) ?? need.Winch : need.Winch;
+            WinchKind? keep = kind ?? (railed ? Catalog.KindOf(need.Winch) : (WinchKind?)null);
             if (model == null)
                 return null;
             var moving = new List<WinchSpec> { need.Winch };
             if (Pairs && need.Line != WinchSpec.List.Halyard && need.Line != WinchSpec.List.Middle)
                 moving.AddRange(new[] { need.Sail.Port, need.Sail.Starboard });
             Vector3? hull = Hull.Hit(from, way, out Vector3 normal);
-            return WinchSpots.Pick(Work, Catalog, from, way, hull, normal, Spots(need.Line), model, need.Line, moving, snap, true);
+            return WinchSpots.Pick(Work, Catalog, from, way, hull, normal, Spots(need.Line), model, need.Line, moving, snap,
+                rail => keep == null || keep == WinchKinds.Of(rail.Rail, Catalog));
         }
 
         private readonly Dictionary<WinchSpec.List, List<WinchSpec>> spots = new Dictionary<WinchSpec.List, List<WinchSpec>>();
@@ -941,6 +946,29 @@ namespace ShipBuilder
         {
             WinchSpec model = new[] { line, WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Starboard }.SelectMany(l => Hull.Winches(l)).FirstOrDefault();
             return model?.At(model.Position, LayoutEdits.Facing(Vector3.up));
+        }
+
+        /// <summary>She has a mast with a fife rail, so the player may choose between winches and loops of rope.</summary>
+        public bool CanChooseKind => WinchKinds.IsChoice(Work, Catalog);
+
+        private readonly Dictionary<string, WinchSpec> models = new Dictionary<string, WinchSpec>();
+
+        /// <summary>A winch of that kind for this line, or null if no ship has one.</summary>
+        public WinchSpec ModelOf(Need need, WinchKind kind)
+        {
+            if (need.Winch != null && Catalog.KindOf(need.Winch) == kind)
+                return need.Winch;
+            string key = kind + "/" + need.Line; // asked every frame, and hers are hard to find
+            if (!models.TryGetValue(key, out WinchSpec model))
+                models[key] = model = WinchKinds.Model(kind, need.Line, Work, Catalog, Hull.Winches);
+            return model?.At(model.Position, need.Winch?.Angles ?? LayoutEdits.Facing(Vector3.up));
+        }
+
+        /// <summary>Makes it a winch or loops of rope, where it is.</summary>
+        public void SetKind(Need need, WinchKind kind)
+        {
+            if (need.Winch != null && Catalog.KindOf(need.Winch) != kind && ModelOf(need, kind) is WinchSpec model)
+                Put(need, WinchKinds.Changed(Work, Catalog, need.Winch, model));
         }
 
         /// <summary>Puts a mast's fife rail there, with its winches. Null takes it off, and what was on it goes on the mast.</summary>

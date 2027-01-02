@@ -29,6 +29,11 @@ namespace ShipBuilder.Tests
 
         public float Depth(WinchSpec winch) => 0.08f;
 
+        /// <summary>The railed mast's are loops of rope.</summary>
+        public WinchKind KindOf(WinchSpec winch) => winch?.Mast?.Name == "railed" ? WinchKind.Loops : WinchKind.Winch;
+
+        public WinchSpec Elsewhere(WinchKind kind, Line line) => new WinchSpec { Mast = new MastRef { Ship = 50, Name = kind == WinchKind.Loops ? "railed" : "brig" }, From = line };
+
         public virtual bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
 
         public virtual Joint JointOf(MastRef upper, MastRef lower = null) => null;

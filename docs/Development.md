@@ -41,6 +41,8 @@
   copied mast or puts them elsewhere on it, `RailSpec` (`MastSpec.Rail`) says where, and `RailFrame` converts between the ship and the rail as
   its own ship has it. Winches on it are copies of the stock ones there (`RailInfo.Places`). Null on a mast with `KeepFittings`: as
   built. The hammer moves winches on and off rails, but doesn't change their kind.
+- `WinchKinds`: an ordinary winch or loops of rope, told apart by mesh names (`Of`), and where to copy one from (`Model`): the ship, her
+  masts' rails, else any ship, the brig first. Nothing extra is saved, as a `WinchSpec` already says which stock winch it copies.
 - A part's `Name` is its identity and never changes: stays, saves, logs and Virtual Crew go by it. `Label` is the player's name, only to be
   shown. `CrewNames` offers the sails' labels to Virtual Crew (`CrewSails.AddNames`, API 1.4).
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.

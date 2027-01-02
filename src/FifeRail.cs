@@ -211,13 +211,14 @@ namespace ShipBuilder
 
         /// <summary>This far along it, as the winches of its own ship stand there.</summary>
         /// <param name="own">The kind of winch that its own ship has on it. Else it stays the kind it is.</param>
-        public WinchSpec Winch(WinchSpec model, float along, bool own)
+        /// <param name="above">On top of the bar, this far above it, and not where the winches of its own ship are. In metres.</param>
+        public WinchSpec Winch(WinchSpec model, float along, bool own, float? above = null)
         {
             along = Mathf.Clamp(along, -Most, Most) / mast.Scale;
             float Of(WinchSpec place) => Vector3.Dot(place.Position - Rail.Bar.center, Rail.Along);
             WinchSpec like = Rail.Places.OrderBy(p => Mathf.Abs(Of(p) - along)).FirstOrDefault();
-            if (like == null)
-                return model.At(ToShip(new Vector3(Rail.Bar.center.x, Rail.Bar.max.y, Rail.Bar.center.z) + Rail.Along * along) + WayToShip(Vector3.up) * WinchSpots.Gap,
+            if (like == null || above != null)
+                return model.At(ToShip(new Vector3(Rail.Bar.center.x, Rail.Bar.max.y, Rail.Bar.center.z) + Rail.Along * along) + WayToShip(Vector3.up) * (above ?? WinchSpots.Gap),
                     AnglesToShip(LayoutEdits.Facing(Vector3.up)));
             return (own ? like : model).At(ToShip(like.Position + Rail.Along * (along - Of(like))), AnglesToShip(like.Angles));
         }
@@ -238,6 +239,11 @@ namespace ShipBuilder
 
         /// <summary>A kind of winch that belongs on a fife rail.</summary>
         public static bool IsForRails(IRigCatalog catalog, WinchSpec winch) => winch?.Mast != null && catalog.Mast(winch.Mast)?.Rail?.Has(winch) == true;
+
+        /// <summary>A winch this far along a rail. One of a kind that her builders didn't have there stands on the bar.</summary>
+        /// <param name="own">It becomes the winch that belongs there. Else it stays the one it is.</param>
+        public static WinchSpec On(RailFrame rail, IRigCatalog catalog, WinchSpec model, float along, bool own) =>
+            rail.Winch(model, along, own, own || model.Mast == null || WinchKinds.Of(rail.Rail, catalog) == catalog.KindOf(model) ? (float?)null : catalog.Depth(model));
 
         /// <summary>The nearest free place round a mast for a winch that stood on its rail, as high up as it was. Null if there is none.</summary>
         public static WinchSpec BackToMast(ShipLayout layout, MastSpec mast, IRigCatalog catalog, WinchSpec model, Vector3 was)

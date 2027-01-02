@@ -1241,6 +1241,9 @@ namespace ShipBuilder
             .SelectMany(m => (m.leftAngleWinch ?? new GPButtonRopeWinch[0]).Concat(m.midAngleWinch ?? new GPButtonRopeWinch[0])).Where(w => w)
             .Select(w => (float?)w.gearRatio).FirstOrDefault();
 
+        private float? HalyardGear() => refs.GetComponentsInChildren<Mast>(true).Where(m => !m.GetComponent<BuiltMast>())
+            .SelectMany(m => m.reefWinch ?? new GPButtonRopeWinch[0]).Where(w => w).Select(w => (float?)w.gearRatio).FirstOrDefault();
+
         private GPButtonRopeWinch AddWinch(BuiltMast mast, WinchSpec spec, string line)
         {
             if (spec == null)
@@ -1261,9 +1264,10 @@ namespace ShipBuilder
             winch.transform.localScale = template.transform.lossyScale;
             winch.rope = null;
             winch.enabled = true; // the stock one may be resting
-            // One from a fife rail was made for a halyard. A sheet on it pulls as the ship's other sheets do.
-            if (spec.From == WinchSpec.List.Halyard && line.EndsWith("sheet") && RailEdits.IsForRails(new GameCatalog(), spec))
-                winch.gearRatio = SheetGear() ?? winch.gearRatio;
+            // One from a fife rail or from another ship may have been made for another line. It pulls as the ship's others do.
+            bool sheet = line.EndsWith("sheet"), made = spec.From == WinchSpec.List.Halyard != sheet;
+            if (spec.Mast.Ship != refs.GetComponent<SaveableObject>().sceneIndex || !made && RailEdits.IsForRails(new GameCatalog(), spec) || !made && !sheet)
+                winch.gearRatio = (sheet ? SheetGear() : HalyardGear()) ?? winch.gearRatio;
             foreach (Component outline in winch.GetComponentsInChildren<Component>(true).Where(c => c.GetType().Name == "Outline").ToList())
                 DestroyImmediate(outline); // the copy makes its own
             mount.SetActive(true);

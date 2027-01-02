@@ -134,7 +134,7 @@ namespace ShipBuilder.Tests
         private static WinchSpec Click(ShipLayout layout, Vector3 at, bool own, WinchSpec model = null)
         {
             var from = new Vector3(at.x, 8f, 9f);
-            return WinchSpots.Pick(layout, Game, from, (at - from).normalized, new Vector3(at.x, 1f, 1f), Vector3.up, new WinchSpec[0], model ?? Make.Winch(), Line.Halyard, new WinchSpec[0], true, own);
+            return WinchSpots.Pick(layout, Game, from, (at - from).normalized, new Vector3(at.x, 1f, 1f), Vector3.up, new WinchSpec[0], model ?? Make.Winch(), Line.Halyard, new WinchSpec[0], true, _ => own);
         }
 
         [Test]

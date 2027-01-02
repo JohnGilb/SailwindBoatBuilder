@@ -31,6 +31,9 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
   (`Off the surface` elsewhere) moves one in or out by half a centimetre. Sheets move as a pair. A gaff's sheet goes through a
   pulley, marked with its line's number and a p, as in 2p: place and drag it in the same way. It only leads the rope, so the sail works
   the same wherever it is. When you move a mast, its pulleys on deck go along.
+  If one of your masts comes from a ship with fife rails, you choose what each line gets: `Winch`, the usual kind, or `Rope loops`. Both go
+  anywhere, on the rail, a mast or the deck. Choose before you click, or change a winch that is already there. `As it suits` gives a new one what the
+  rail was made for.
 - **With a hammer, anywhere:** hold one (any hammer will do), right click a winch of your ship, and right click where it should go. A green shape shows
   how it will sit. Right click the winch again to leave it where it is. Looking at a sheet's winch, press `.` to move it right
   opposite the one on the other side. This works on a stock rig too, without building her anew. The pulleys of sheets are moved in the same way. The anchor's winch stays where it is.
