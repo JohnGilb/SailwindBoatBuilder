@@ -29,6 +29,53 @@ namespace ShipBuilder
         /// <summary>False if it has no model of its own.</summary>
         public static bool Read(GameObject spar, out SparShape shape)
         {
+            if (!ReadWithoutTimber(spar, out shape))
+                return false;
+            float length = WithTimber(spar, shape);
+            if (length > shape.Length)
+            {
+                shape.Length = length;
+                shape.Center = new Vector3(shape.Center.x, shape.Center.y, (shape.Above - length) / 2f);
+            }
+            return true;
+        }
+
+        // A mast's shape doesn't change, and it is asked for all the time.
+        private static readonly Dictionary<GameObject, float> Timber = new Dictionary<GameObject, float>();
+
+        /// <summary>
+        /// A model without a renderer is never drawn: it only tells the game where sails hang. Lowland Craft's end at the deck, while
+        /// the mast that one sees goes down to the keel.
+        /// </summary>
+        private static float WithTimber(GameObject spar, SparShape shape)
+        {
+            var mast = spar.GetComponent<Mast>();
+            if (!mast || mast.onlyStaysails || !spar.GetComponent<MeshFilter>() || spar.GetComponent<Renderer>())
+                return shape.Length;
+            if (Timber.TryGetValue(spar, out float known))
+                return known;
+            List<MeshFilter> seen = Below(spar).ToList();
+            if (seen.Count == 0)
+                return shape.Length; // perhaps her mod isn't done with it yet
+            return Timber[spar] = DownTo(shape.Length, shape.Radius, seen.SelectMany(f =>
+                MeshParts.Boxes(f.sharedMesh, spar.transform.worldToLocalMatrix * f.transform.localToWorldMatrix)?.Values.ToArray() ?? new[] { In(spar.transform, f) }));
+        }
+
+        /// <summary>The length of a mast with the timber that goes on below its foot. What is beside it, wider or only a rope doesn't count.</summary>
+        public static float DownTo(float length, float radius, IEnumerable<Bounds> pieces)
+        {
+            const float gap = 0.1f, least = 0.25f; // no more than a step or a collar
+            List<Bounds> timber = pieces.Where(p => new Vector2(p.center.x, p.center.y).magnitude < radius * 0.6f
+                && Mathf.Max(p.extents.x, p.extents.y) < radius * 2.5f && Mathf.Min(p.extents.x, p.extents.y) > radius * 0.5f).ToList();
+            float foot = -length;
+            while (timber.Any(p => p.max.z > foot - gap && p.min.z < foot))
+                foot = timber.Where(p => p.max.z > foot - gap).Min(p => p.min.z);
+            return -foot - length > least ? -foot : length;
+        }
+
+        /// <summary>As Read, but without the timber below the model, as versions 0.2 to 0.5 did.</summary>
+        internal static bool ReadWithoutTimber(GameObject spar, out SparShape shape)
+        {
             if (!ReadModel(spar, out shape))
                 return ReadChild(spar, out shape);
             var renderer = spar.GetComponent<Renderer>();

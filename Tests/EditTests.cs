@@ -228,6 +228,78 @@ namespace ShipBuilder.Tests
             Assert.IsFalse(SparShape.UseCollider(false, 0.5f, 0f));
         }
 
+        /// <summary>The main mast of Lowland Craft's yacht: an invisible pole down to the deck, and what one sees.</summary>
+        private static Bounds[] YachtMast()
+        {
+            Bounds Part(float from, float to, float wide, float aside = 0f) => new Bounds(new Vector3(aside, 0f, (from + to) / 2f), new Vector3(wide, wide, from - to));
+            return new[] { Part(0.15f, -14.84f, 0.34f), Part(-14.8f, -17.95f, 0.36f), Part(-16f, -19f, 0.04f), Part(-14f, -19f, 0.36f, 0.5f), Part(-14f, -19f, 3f) };
+        }
+
+        [Test]
+        public void MastGoesDownToTheEndOfItsTimber()
+        {
+            Assert.AreEqual(17.95f, SparShape.DownTo(15.89f, 0.18f, YachtMast()), 0.001f); // not to a rope, a post or the shrouds
+            Assert.AreEqual(15.89f, SparShape.DownTo(15.89f, 0.18f, YachtMast().Take(1)), 0.001f);
+            Assert.AreEqual(17.9f, SparShape.DownTo(17.9f, 0.18f, YachtMast()), 0.001f); // a step
+            Assert.AreEqual(12f, SparShape.DownTo(12f, 0.18f, YachtMast().Skip(1)), 0.001f); // nothing joins them
+        }
+
+        /// <summary>The yacht's deck and hold, with the foot of her own masts where we measure it.</summary>
+        private class Yacht : Hull, IHull
+        {
+            public float Foot;
+            float IHull.DeepestFoot => Foot;
+            public override List<float> Surfaces(float x, float z) => new List<float> { 1.465f, 1.425f, -0.603f, -0.663f };
+        }
+
+        [Test]
+        public void MastStandsOnTheYachtsDeckAndGoesDownToHerHull()
+        {
+            IHull hull = new Yacht { Foot = 17.35f - SparShape.DownTo(15.89f, 0.18f, YachtMast()) };
+            Assert.AreEqual(1.465f, WinchPlacer.TopDeck(hull, Vector3.zero).Value, 0.001f);
+            Assert.AreEqual(-0.663f, WinchPlacer.Bottom(hull, Vector3.zero).Value, 0.001f);
+            // As a player had it, at 120 %: on deck to the eye, and 2.5 m above it by the old measure.
+            MastSpec mast = Make.Mast("a", 0f);
+            mast.Foot = new Vector3(0f, 4.004f, 0f);
+            Assert.IsFalse(LayoutRules.StandsOnShip(mast, hull, new Catalog()));
+            mast.Scale = 1.2f;
+            LayoutEdits.Lengthen(Make.Layout(mast), mast, SparShape.DownTo(15.89f, 0.18f, YachtMast()) - 15.89f);
+            Assert.AreEqual(1.53f, mast.Foot.y, 0.01f);
+            Assert.IsTrue(LayoutRules.StandsOnShip(mast, hull, new Catalog()));
+        }
+
+        [Test]
+        public void LongerMastKeepsItsStaysWhereTheyAre()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Scale = 1.2f;
+            mast.Lean = new Vector3(4f, 0f, 0f);
+            StaySpec stay = Make.Stay(mast);
+            ShipLayout layout = Make.Layout(mast, stay);
+            Assert.IsTrue(StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower));
+            LayoutEdits.Lengthen(layout, mast, 2.06f);
+            Assert.IsTrue(StayMath.Ends(layout, stay, out Vector3 after, out Vector3 below));
+            Assert.Less((after - upper).magnitude + (below - lower).magnitude, 0.001f);
+        }
+
+        [Test]
+        public void OlderLayoutsSayWhichVersionMeasuredThem()
+        {
+            int Of(string json)
+            {
+                ShipLayout layout = ShipLayout.FromJson(json);
+                LayoutUpgrade.NoteMeasures(layout);
+                layout = ShipLayout.FromJson(layout.ToJson()); // her ship was missing, and she was saved again
+                LayoutUpgrade.NoteMeasures(layout);
+                Assert.AreEqual(ShipLayout.CurrentVersion, layout.Version);
+                return layout.Masts[0].MeasuredAs;
+            }
+            Assert.AreEqual(1, Of("{\"Version\":1,\"Masts\":[{\"Name\":\"x\"}]}"));
+            Assert.AreEqual(2, Of("{\"Version\":2,\"Masts\":[{\"Name\":\"x\"}]}"));
+            Assert.AreEqual(1, Of("{\"Version\":2,\"Masts\":[{\"Name\":\"x\",\"OldMeasure\":true}]}"));
+            Assert.AreEqual(0, Of("{\"Version\":3,\"Masts\":[{\"Name\":\"x\"}]}"));
+        }
+
         [Test]
         public void ModelBelowAMastIsToldFromWhatElseHangsThere()
         {

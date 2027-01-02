@@ -16,7 +16,7 @@ namespace ShipBuilder
 
     public class ShipLayout
     {
-        public const int CurrentVersion = 2; // see LayoutUpgrade
+        public const int CurrentVersion = 3; // see LayoutUpgrade
 
         public int Version = CurrentVersion;
         /// <summary>Copied from the ship's stock rig: each mast and stay stands for the stock one it is made from.</summary>
@@ -236,7 +236,9 @@ namespace ShipBuilder
         /// </summary>
         public int Slot = -1;
         public MastRef Template;
-        /// <summary>Still as version 1 measured it, because the ship its template comes from was missing.</summary>
+        /// <summary>Still as this version of the layout measured it, because the ship its template comes from was missing. 0: as we do now.</summary>
+        public int MeasuredAs;
+        /// <summary>How version 2 said that it was still as version 1 measured it.</summary>
         public bool OldMeasure;
         public List<SailSpec> Sails = new List<SailSpec>();
         /// <summary>

@@ -3,6 +3,8 @@
 - `ShipLayout` is what gets saved: masts, stays, bowsprits, sails and winches, as JSON in the game's save.
 - `StockRig` writes a ship's stock rig down as a layout.
 - `SparShape` finds the model of a stock mast or stay and measures it: on the mast, below it, or listed with its part (the Harun's).
+  A model without a renderer is never drawn, so the timber one sees below it counts too (Lowland Craft's masts). When a measure
+  changes, raise `ShipLayout.CurrentVersion` and teach `LayoutUpgrade` the old one, or saved masts move.
 - `WholeRig` is for ships whose rigs are each one part, all masts drawn together (the Swan, the Cygnet). Those are hidden whole, and our parts go
   on the ship herself, as her mod drops masts it doesn't know from her own model.
 - `Rig` builds a layout on a ship and hides her stock rig. `Rig.Begin`, `Rig.Install` and `Remove` are the ways in and out.
