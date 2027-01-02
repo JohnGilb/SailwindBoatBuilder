@@ -33,6 +33,10 @@
 - `Ghost` is the green shape of what isn't there yet; `EditorWindow.ShowGhost` says what it is for.
 - `DeckGear` takes fife rails and the like off copied masts, by name or by shape, from what is seen and what is walked into.
   `MeshParts` splits and cuts meshes for it.
+- `RailFinder` knows a mast's fife rail by its name, or as a bar that the mast's own winches stand on. `RailParts` takes those pieces off a
+  copied mast or puts them elsewhere on it, `RailSpec` (`MastSpec.Rail`) says where, and `RailFrame` converts between the ship and the rail as
+  its own ship has it. Winches on it are copies of the stock ones there (`RailInfo.Places`). Null on a mast with `KeepFittings`: as
+  built. The hammer moves winches on and off rails, but doesn't change their kind.
 - A part's `Name` is its identity and never changes: stays, saves, logs and Virtual Crew go by it. `Label` is the player's name, only to be
   shown. `CrewNames` offers the sails' labels to Virtual Crew (`CrewSails.AddNames`, API 1.4).
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.

@@ -454,7 +454,7 @@ namespace ShipBuilder
                         yield return Wrong(" hits " + string.Join(" and ", NameObstructions.Of(checker, rig.Masts).Select(name =>
                         {
                             SparSpec spar = Work.Spars().FirstOrDefault(s => s.Name == name);
-                            return spar == null ? "the ship" : name == mast.name ? (NestBuilder.IsHitBy(checker) ? "its own mast's crow's nest" : "its own mast's shrouds") : nameOf(spar);
+                            return spar == null ? "the ship" : name == mast.name ? (NestBuilder.IsHitBy(checker) ? "its own mast's crow's nest" : RailParts.IsHitBy(checker) ? "its own mast's fife rail" : "its own mast's shrouds") : nameOf(spar);
                         }).Distinct().ToArray()));
                     else if (checker.IsCollidingWithSail())
                         yield return Wrong(" hits another sail");
@@ -646,7 +646,7 @@ namespace ShipBuilder
         }
 
         /// <summary>The winches that a click would put there: of a pair of sheets, both.</summary>
-        public List<WinchSpec> WinchesFor(Need need, WinchSpec winch) => WinchSpots.Pair(need.Sail, need.Line, winch, Pairs).Select(w => w.Value).ToList();
+        public List<WinchSpec> WinchesFor(Need need, WinchSpec winch) => WinchSpots.Pair(need.Sail, need.Line, winch, Pairs, Work, Catalog).Select(w => w.Value).ToList();
 
         public GameObject Preview(List<WinchSpec> winches) => rig.WinchGhost(winches);
 
@@ -733,6 +733,7 @@ namespace ShipBuilder
                 Transform model = mast.transform.Find("model");
                 model.localScale = Vector3.one * spec.Scale;
                 model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
+                RailParts.Preview(mast, spec);
             }
             foreach (StaySpec spec in Work.Stays)
             {
@@ -894,14 +895,15 @@ namespace ShipBuilder
         public WinchSpec PickWinch(Ray mouse, Need need, bool snap)
         {
             Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
-            WinchSpec model = need.Winch ?? Model(need.Line);
+            // One of a fife rail's is an ordinary one again elsewhere.
+            WinchSpec model = need.Winch == null || RailEdits.IsForRails(Catalog, need.Winch) ? Model(need.Line) ?? need.Winch : need.Winch;
             if (model == null)
                 return null;
             var moving = new List<WinchSpec> { need.Winch };
             if (Pairs && need.Line != WinchSpec.List.Halyard && need.Line != WinchSpec.List.Middle)
                 moving.AddRange(new[] { need.Sail.Port, need.Sail.Starboard });
             Vector3? hull = Hull.Hit(from, way, out Vector3 normal);
-            return WinchSpots.Pick(Work, Catalog, from, way, hull, normal, Spots(need.Line), model, need.Line, moving, snap);
+            return WinchSpots.Pick(Work, Catalog, from, way, hull, normal, Spots(need.Line), model, need.Line, moving, snap, true);
         }
 
         private readonly Dictionary<WinchSpec.List, List<WinchSpec>> spots = new Dictionary<WinchSpec.List, List<WinchSpec>>();
@@ -918,6 +920,14 @@ namespace ShipBuilder
         {
             WinchSpec model = new[] { line, WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Starboard }.SelectMany(l => Hull.Winches(l)).FirstOrDefault();
             return model?.At(model.Position, LayoutEdits.Facing(Vector3.up));
+        }
+
+        /// <summary>Puts a mast's fife rail there, with its winches. Null takes it off, and what was on it goes on the mast.</summary>
+        public void SetRail(MastSpec mast, RailSpec rail)
+        {
+            foreach (KeyValuePair<Need, WinchSpec> bare in RailEdits.Set(Work, mast, Catalog, rail))
+                bare.Key.Sail.SetWinch(bare.Key.Line, RailEdits.BackToMast(Work, mast, Catalog.Mast(mast.Template), Model(bare.Key.Line) ?? bare.Value, bare.Value.Position));
+            Touch();
         }
 
         /// <summary>Its sheet can go through a pulley.</summary>
@@ -947,7 +957,7 @@ namespace ShipBuilder
 
         public void Put(Need need, WinchSpec winch)
         {
-            WinchSpots.Put(need.Sail, need.Line, winch, Pairs);
+            WinchSpots.Put(need.Sail, need.Line, winch, Pairs, Work, Catalog);
             Touch();
         }
 

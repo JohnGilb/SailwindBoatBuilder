@@ -53,10 +53,10 @@ namespace ShipBuilder
         public static bool IsBand(Bounds box, float radius) =>
             !IsAside(box, radius) && Mathf.Max(box.size.x, box.size.y) < Mathf.Max(0.3f, radius * 4f);
 
-        private static bool IsNamed(Piece piece) => Names.Any(n => piece.Name.ToLowerInvariant().Contains(n));
+        internal static bool IsNamed(Piece piece) => Names.Any(n => piece.Name.ToLowerInvariant().Contains(n));
 
         /// <summary>Not round the mast, as a hoop, a collar or the step is.</summary>
-        private static bool IsAside(Bounds box, float radius) => new Vector2(box.center.x, box.center.y).magnitude > radius * 0.6f;
+        internal static bool IsAside(Bounds box, float radius) => new Vector2(box.center.x, box.center.y).magnitude > radius * 0.6f;
 
         private static bool IsRail(Bounds box)
         {

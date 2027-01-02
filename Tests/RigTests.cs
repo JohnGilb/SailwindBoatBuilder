@@ -28,6 +28,7 @@ namespace ShipBuilder.Tests
 
         public MastInfo Mast(MastRef template) =>
             template?.Name == "bowsprit" ? new MastInfo { Length = 5f, Band = 4f, Below = 0f, Radius = 0.1f } :
+            template?.Name == "railed" ? new MastInfo { Name = "railed mast", Length = 12f, Band = 10f, Below = 1f, Radius = 0.15f, Price = 1000f, Labour = 200f, Rail = RailTests.Rail() } :
             template?.Name == "mast" ? new MastInfo { Name = "main mast", Length = 12f, Band = 10f, Below = 1f, Radius = 0.15f, Price = 1000f, Labour = 200f } : null;
     }
 

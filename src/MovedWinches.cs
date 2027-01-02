@@ -67,7 +67,8 @@ namespace ShipBuilder
     /// </summary>
     public class MovedWinches : MonoBehaviour
     {
-        private const string Key = "com.zorkinian.shipbuilder.winches.", Mount = "moved winch mount";
+        private const string Key = "com.zorkinian.shipbuilder.winches.";
+        internal const string Mount = "moved winch mount";
         private static readonly WinchSpec.List[] Lists =
             { WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Port, WinchSpec.List.Starboard };
         private static readonly AccessTools.FieldRef<GPButtonRopeWinch, float> LastAngle =

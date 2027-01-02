@@ -176,14 +176,15 @@ namespace ShipBuilder
             HashSet<Transform> twins = MastTwins();
             if (Physics.OverlapSphere(ToWalk(point), reach).Any(c => IsShip(c, twins)))
                 return true;
-            // Her builders hung a few on things without a collider. Those that were on a mast don't count, as it may be gone.
+            // Her builders hung a few on things without a collider. Those that were on a mast or its fife rail don't count, as it may be gone.
             Mast[] stock = ship.GetComponentsInChildren<Mast>(true).Where(m => !m.GetComponent<BuiltMast>()).ToArray();
             return stock.Any(m => new[] { WinchSpec.List.Halyard, WinchSpec.List.Middle, WinchSpec.List.Port, WinchSpec.List.Starboard }
                        .Any(l => (WinchSpec.ListOf(m, l) ?? new GPButtonRopeWinch[0]).Any(w => w && (ship.transform.InverseTransformPoint(w.transform.position) - point).magnitude < same)))
                    && !stock.Where(Rig.IsUpright).Any(m =>
                    {
                        Vector3 at = m.transform.InverseTransformPoint(ship.transform.TransformPoint(point)) * m.transform.lossyScale.z;
-                       return new Vector2(at.x, at.y).magnitude < mastReach;
+                       return new Vector2(at.x, at.y).magnitude < mastReach || RailParts.Of(m) is RailParts rail
+                           && RailFrame.Of(StockRig.Stand(ship.transform, m), new MastInfo { Rail = rail.Info }).Holds(point);
                    });
         }
 

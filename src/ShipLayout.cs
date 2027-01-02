@@ -283,6 +283,8 @@ namespace ShipBuilder
         public ShroudSpec Shrouds;
         /// <summary>One made for it, if any.</summary>
         public NestSpec Nest;
+        /// <summary>Its fife rail, if it has one that isn't where her builders had it. Null on a mast that keeps its fittings: as they had it.</summary>
+        public RailSpec Rail;
     }
 
     /// <summary>The ropes that hold a mast up sideways, the same on both sides.</summary>

@@ -17,9 +17,10 @@ namespace ShipBuilder
         /// <param name="spots">Where her builders put such winches.</param>
         /// <param name="model">The winch to put there. It keeps its turn as far as that goes.</param>
         /// <param name="moving">Winches that will leave their places, so they aren't in the way.</param>
+        /// <param name="ownKind">On a fife rail it becomes the kind of winch that belongs there. Else it stays the kind it is.</param>
         /// <returns>Null if there is nothing to mount it on.</returns>
         public static WinchSpec Pick(ShipLayout layout, IRigCatalog catalog, Vector3 from, Vector3 way, Vector3? hull, Vector3 normal,
-            IEnumerable<WinchSpec> spots, WinchSpec model, WinchSpec.List line, ICollection<WinchSpec> moving, bool snap)
+            IEnumerable<WinchSpec> spots, WinchSpec model, WinchSpec.List line, ICollection<WinchSpec> moving, bool snap, bool ownKind = false)
         {
             float nearest = float.MaxValue;
             WinchSpec picked = null;
@@ -70,6 +71,19 @@ namespace ShipBuilder
                 }
                 picked = model.OnMast(mast, radius, around, up, true);
             }
+            foreach (MastSpec mast in layout.Masts)
+            {
+                const float touching = 0.1f; // its own shape may count as the ship, and begins there too
+                RailFrame rail = RailFrame.Of(mast, catalog.Mast(mast.Template));
+                if (rail == null || !rail.Meets(from, way, out float ahead) || ahead > nearest + touching)
+                    continue;
+                nearest = Mathf.Min(nearest, ahead);
+                float along = rail.Along(from + way * ahead);
+                if (snap)
+                    along = rail.Marks().Where(m => Mathf.Abs(m - along) < MarkReach && others.All(w => (w.Position - rail.Winch(model, m, false).Position).magnitude >= WinchPlacer.Room))
+                        .OrderBy(m => Mathf.Abs(m - along)).Select(m => (float?)m).FirstOrDefault() ?? along;
+                picked = rail.Winch(model, along, ownKind);
+            }
             return picked;
         }
 
@@ -106,28 +120,44 @@ namespace ShipBuilder
         }
 
         /// <summary>Gives a line its winch. With pair, the sheet on the other side gets one opposite.</summary>
-        public static void Put(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair)
+        public static void Put(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair, ShipLayout layout = null, IRigCatalog catalog = null)
         {
-            foreach (KeyValuePair<WinchSpec.List, WinchSpec> each in Pair(sail, line, winch, pair))
+            foreach (KeyValuePair<WinchSpec.List, WinchSpec> each in Pair(sail, line, winch, pair, layout, catalog))
                 sail.SetWinch(each.Key, each.Value);
         }
 
         /// <summary>What Put gives to which line, without doing it.</summary>
-        public static List<KeyValuePair<WinchSpec.List, WinchSpec>> Pair(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair)
+        public static List<KeyValuePair<WinchSpec.List, WinchSpec>> Pair(SailSpec sail, WinchSpec.List line, WinchSpec winch, bool pair, ShipLayout layout = null, IRigCatalog catalog = null)
         {
             var given = new List<KeyValuePair<WinchSpec.List, WinchSpec>> { new KeyValuePair<WinchSpec.List, WinchSpec>(line, winch) };
             if (!pair || line != WinchSpec.List.Port && line != WinchSpec.List.Starboard)
                 return given;
             WinchSpec.List other = line == WinchSpec.List.Port ? WinchSpec.List.Starboard : WinchSpec.List.Port;
-            WinchSpec opposite = winch.Mirror();
-            given.Add(new KeyValuePair<WinchSpec.List, WinchSpec>(other, (sail.Winch(other) ?? winch).At(opposite.Position, opposite.Angles)));
+            WinchSpec opposite = winch.Mirror(), has = sail.Winch(other);
+            if (catalog != null && RailEdits.IsForRails(catalog, winch))
+            {
+                // Both are of the rail's kind, if it goes on that far. Else the other stays where it is: there is nothing opposite.
+                if (RailEdits.Under(layout, catalog, opposite.Position) != null && (opposite.Position - winch.Position).magnitude >= WinchPlacer.Room)
+                    given.Add(new KeyValuePair<WinchSpec.List, WinchSpec>(other, opposite));
+                return given;
+            }
+            if (catalog != null && RailEdits.IsForRails(catalog, has))
+                has = null; // it comes down from a rail too
+            given.Add(new KeyValuePair<WinchSpec.List, WinchSpec>(other, (has ?? winch).At(opposite.Position, opposite.Angles)));
             return given;
         }
 
         /// <summary>Two lines trade places. Each keeps the kind of winch it has.</summary>
-        public static void Swap(Need one, Need other)
+        public static void Swap(Need one, Need other, IRigCatalog catalog = null)
         {
             WinchSpec a = one.Winch, b = other.Winch;
+            if (catalog != null && (RailEdits.IsForRails(catalog, a) || RailEdits.IsForRails(catalog, b)))
+            {
+                // Those on a fife rail are of the kind that belongs there.
+                one.Sail.SetWinch(one.Line, b);
+                other.Sail.SetWinch(other.Line, a);
+                return;
+            }
             one.Sail.SetWinch(one.Line, a.At(b.Position, b.Angles));
             other.Sail.SetWinch(other.Line, b.At(a.Position, a.Angles));
         }

@@ -19,7 +19,9 @@ If you take the mod out, a ship you built has her stock masts back, without sail
 In a shipyard, press **Build her freely** and start from the ship's present rig or a bare hull.
 
 - **Masts:** add any mast from any ship. Drag it by its number, or set its place, lean, turn and size.
-  Fife rails and other deck gear around its foot stay behind, as they only fit the ship they were made for.
+  Deck gear around its foot stays behind, as it only fits the ship it was made for. But if the mast has a fife rail there, tick
+  **Fife rail** to have it, and set how high it sits and how far out from the mast. Winches you place on it are of the kind its own ship
+  has there, such as coils of rope on belaying pins, and go along when you move it. A mast you move keeps the rail it has.
   It can stand on the top deck, or go down through the decks to the hull, as the builders' own masts often do.
 - **Stays:** click where a stay begins and where it ends: a mast, the deck, the bow. Drag its ends to move them. The window says
   whether it can carry a sail.

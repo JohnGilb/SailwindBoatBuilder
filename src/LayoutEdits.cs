@@ -87,7 +87,8 @@ namespace ShipBuilder
         private static void PlaceOne(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, HashSet<object> moved)
         {
             MastInfo stock = catalog.Mast(mast.Template);
-            var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale };
+            var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale, KeepFittings = mast.KeepFittings, Rail = mast.Rail };
+            RailFrame rail = RailFrame.Of(before, stock), railNow = null;
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
                 : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position))).Where(w => !moved.Contains(w)).ToList();
             moved.UnionWith(fixedToIt.Cast<object>());
@@ -105,6 +106,8 @@ namespace ShipBuilder
             mast.KeepFittings = false;
 
             float grown = scale / before.Scale;
+            mast.Rail = RailSpec.On(before, stock) is RailSpec was ? new RailSpec { Up = was.Up * grown, Out = was.Out * grown } : null;
+            railNow = RailFrame.Of(mast, stock);
             if (mast.Nest != null && Mathf.Abs(grown - 1f) > 0.001f)
             {
                 mast.Nest.Size = Mathf.Clamp(mast.Nest.Size * grown, NestSpec.Smallest, NestSpec.Largest);
@@ -131,6 +134,11 @@ namespace ShipBuilder
 
             void Ride(WinchSpec winch)
             {
+                if (rail != null && railNow != null && rail.Holds(winch.Position))
+                {
+                    RailEdits.Ride(winch, rail, railNow);
+                    return;
+                }
                 // Out from the mast by the same gap, however thick it is now. Its model turns, but winches stay put on it.
                 Vector3 at = StayMath.OnMast(before, winch.Position) * before.Scale;
                 var side = new Vector3(at.x, 0f, at.z);
@@ -264,8 +272,9 @@ namespace ShipBuilder
         public static IEnumerable<WinchSpec> Winches(ShipLayout layout) => layout.Spars().SelectMany(s => s.Sails.Concat(s.Stowed))
             .SelectMany(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }).Where(w => w != null);
 
+        /// <summary>On the mast itself, or on its fife rail.</summary>
         public static bool IsOn(MastSpec mast, MastInfo stock, Vector3 point) =>
-            StayMath.DistanceToMast(mast, stock.Length, point) < stock.Radius * mast.Scale + WinchReach;
+            StayMath.DistanceToMast(mast, stock.Length, point) < stock.Radius * mast.Scale + WinchReach || RailFrame.Of(mast, stock)?.Holds(point) == true;
 
         /// <summary>The mast this one stands on, high above the deck, or null.</summary>
         public static MastSpec Below(ShipLayout layout, MastSpec mast, IRigCatalog catalog) =>

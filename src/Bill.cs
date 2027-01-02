@@ -67,6 +67,18 @@ namespace ShipBuilder
                 else if (nest != null && (old == null || Mathf.Abs(old.Size - nest.Size) > 0.001f))
                     Add("crow's nest", nest.Price + nest.Labour - (old?.Price ?? 0f) * Refund);
             }
+            foreach (KeyValuePair<MastSpec, MastSpec> pair in Pairs(came.Masts, now.Masts))
+            {
+                RailSpec On(MastSpec mast) => mast == null ? null : RailSpec.On(mast, catalog.Mast(mast.Template));
+                RailSpec old = On(pair.Key), rail = On(pair.Value);
+                float size = (pair.Value ?? pair.Key).Scale / Mathf.Max(0.01f, pair.Key?.Scale ?? 1f); // one that grows with its mast is in the price of that
+                if (old == null && rail != null)
+                    Add("fife rail", RailSpec.Price + RailSpec.Labour);
+                else if (old != null && rail == null)
+                    Add("take off fife rail", -RailSpec.Price * Refund);
+                else if (old != null && (Mathf.Abs(old.Up * size - rail.Up) > 0.01f || Mathf.Abs(old.Out * size - rail.Out) > 0.01f))
+                    Add("move fife rail", RailSpec.Labour);
+            }
             float Length(ShipLayout layout, StaySpec stay) => stay != null && StayMath.Ends(layout, stay, out Vector3 upper, out Vector3 lower) ? (upper - lower).magnitude : 0f;
             foreach (KeyValuePair<StaySpec, StaySpec> pair in Pairs(came.Stays, now.Stays))
             {

@@ -53,6 +53,8 @@ namespace ShipBuilder
         /// <summary>The scale it has on its own ship.</summary>
         public float Scale = 1f;
         public string Name;
+        /// <summary>Its fife rail, or null.</summary>
+        public RailInfo Rail;
         /// <summary>At the size it has on its own ship: itself, and putting it up.</summary>
         public float Price, Labour;
     }
@@ -225,7 +227,7 @@ namespace ShipBuilder
             float price = part && part.basePrice > 0 ? part.basePrice : 8f * size * size;
             return new MastInfo { Name = MastTemplate.NameOf(mast), Price = price, Labour = part && part.installCost > 0 ? part.installCost : price * 0.4f, Length = Rig.MastLength(mast), Band = mast.mastHeight, Below = mast.extraBottomHeight, Radius = Rig.MastRadius(mast),
                 Above = SparShape.Read(mast.gameObject, out SparShape shape) ? Mathf.Max(0f, shape.Above) : 0f,
-                Scale = mast.transform.lossyScale.z, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
+                Scale = mast.transform.lossyScale.z, Rail = RailParts.Of(mast)?.Info, Shrouds = MastTemplate.IsModded(mast) ? Rig.HasRopesToTheSide(mast) : StockShrouds.Has(template.Ship, mast.name) };
         }
     }
 }

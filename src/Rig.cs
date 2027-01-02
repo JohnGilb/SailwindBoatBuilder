@@ -576,7 +576,7 @@ namespace ShipBuilder
             Vector3 top = ship.TransformPoint(spec.Foot + lean * Vector3.up * length);
 
             GameObject made = MakeSpar(spec, top, facing);
-            Transform model = CopyModel(template, spec.KeepFittings, made.transform);
+            Transform model = CopyModel(template, spec.KeepFittings, made.transform, spec.Rail != null);
             model.localPosition = Vector3.zero;
             model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
             model.localScale = Vector3.one * spec.Scale;
@@ -597,6 +597,8 @@ namespace ShipBuilder
                 ShroudBuilder.Build(refs, spec, made.transform, mast.walkColMast, to.TransformPoint(from.InverseTransformPoint(ship.position)),
                     to.rotation * Quaternion.Inverse(from.rotation) * ship.rotation, new GameCatalog(), meshes);
             }
+            if (spec.Rail != null)
+                RailParts.Of(template)?.Build(spec, made.transform, mast.walkColMast);
             if (spec.Nest != null)
                 NestBuilder.Build(spec.Nest, made.transform, mast.walkColMast, Feet(spec, mast.walkColMast));
             return mast;
@@ -799,7 +801,8 @@ namespace ShipBuilder
             MeshCollider source = shared ? null : template.walkColMast.GetComponent<MeshCollider>();
             if (source && source.sharedMesh.isReadable)
             {
-                Mesh mesh = Instantiate(spec.KeepFittings || StockJoints.Of(template) != null ? source.sharedMesh
+                Mesh mesh = Instantiate(spec.KeepFittings && spec.Rail != null && RailParts.Of(template) is RailParts rail ? rail.WithoutRail(source.sharedMesh)
+                    : spec.KeepFittings || StockJoints.Of(template) != null ? source.sharedMesh
                     : DeckGear.Without(source.sharedMesh, MastLength(template), MastRadius(template)));
                 meshes.Add(mesh);
                 mesh.vertices = mesh.vertices.Select(v => turn * v * spec.Scale).ToArray();
@@ -825,7 +828,7 @@ namespace ShipBuilder
             {
                 var shape = fitting.GetComponent<MeshCollider>();
                 if (!shape || fitting.GetComponentInChildren<ShipyardSailColChecker>(true)
-                    || !spec.KeepFittings || !ReachesAway(template.walkColMast, fitting, shape.sharedMesh))
+                    || !spec.KeepFittings || spec.Rail != null && RailParts.Of(template)?.IsWalked(fitting) == true || !ReachesAway(template.walkColMast, fitting, shape.sharedMesh))
                     continue;
                 GameObject copy = Instantiate(fitting.gameObject, twin.transform);
                 copy.name = fitting.name;
@@ -880,11 +883,13 @@ namespace ShipBuilder
         public static float MastRadius(Mast template) => SparShape.Read(template.gameObject, out SparShape shape) ? shape.Radius : 0.1f;
 
         /// <summary>The mast's looks and its cloth collider, without its sails, ropes and game parts.</summary>
-        private static Transform CopyModel(Mast template, bool keepFittings, Transform parent)
+        private static Transform CopyModel(Mast template, bool keepFittings, Transform parent, bool railGone = false)
         {
             // The parent is inactive, so nothing in the copy wakes up before it is stripped.
             GameObject copy = Instantiate(template.gameObject, parent);
             copy.name = "model";
+            if (keepFittings && railGone)
+                RailParts.Of(template)?.TakeOff(copy.GetComponentsInChildren<MeshFilter>(true));
             MeshFilter pole = SparShape.Model(copy); // it may be a child, with crosstrees that reach as far as shrouds do
             foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
                          c => c is Sail || c is Pulley || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
@@ -1173,6 +1178,10 @@ namespace ShipBuilder
             return list[Mathf.Min(spec.Index, list.Length - 1)];
         }
 
+        private float? SheetGear() => refs.GetComponentsInChildren<Mast>(true).Where(m => !m.GetComponent<BuiltMast>())
+            .SelectMany(m => (m.leftAngleWinch ?? new GPButtonRopeWinch[0]).Concat(m.midAngleWinch ?? new GPButtonRopeWinch[0])).Where(w => w)
+            .Select(w => (float?)w.gearRatio).FirstOrDefault();
+
         private GPButtonRopeWinch AddWinch(BuiltMast mast, WinchSpec spec, string line)
         {
             if (spec == null)
@@ -1193,6 +1202,9 @@ namespace ShipBuilder
             winch.transform.localScale = template.transform.lossyScale;
             winch.rope = null;
             winch.enabled = true; // the stock one may be resting
+            // One from a fife rail was made for a halyard. A sheet on it pulls as the ship's other sheets do.
+            if (spec.From == WinchSpec.List.Halyard && line.EndsWith("sheet") && RailEdits.IsForRails(new GameCatalog(), spec))
+                winch.gearRatio = SheetGear() ?? winch.gearRatio;
             foreach (Component outline in winch.GetComponentsInChildren<Component>(true).Where(c => c.GetType().Name == "Outline").ToList())
                 DestroyImmediate(outline); // the copy makes its own
             mount.SetActive(true);

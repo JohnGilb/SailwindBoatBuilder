@@ -999,6 +999,7 @@ namespace ShipBuilder
                     Session.Touch();
                 }
             Shrouds(mast);
+            FifeRail(mast);
             Nest(mast);
             if (GUILayout.Button("Take this mast off" + (mast.Sails.Count > 0 ? ", with its sails" : "")))
             {
@@ -1031,6 +1032,8 @@ namespace ShipBuilder
                 if (GUILayout.Button("Take off its shrouds"))
                 {
                     mast.Nest = NestSpec.On(mast, Session.Work, Session.Catalog);
+                    if (Session.Catalog.Mast(mast.Template) is MastInfo of)
+                        mast.Rail = RailSpec.On(mast, of);
                     mast.KeepFittings = false;
                     Session.Touch();
                 }
@@ -1091,6 +1094,26 @@ namespace ShipBuilder
                 Session.FitShrouds = false; // or they would be back at once
                 Session.Touch();
             }
+        }
+
+        /// <summary>For masts whose own ship has a fife rail at their foot.</summary>
+        private void FifeRail(MastSpec mast)
+        {
+            if (!(Session.Catalog.Mast(mast.Template) is MastInfo stock) || stock.Rail == null)
+                return;
+            RailSpec rail = RailSpec.On(mast, stock);
+            bool has = GUILayout.Toggle(rail != null, " Fife rail");
+            if (has != (rail != null))
+            {
+                Session.SetRail(mast, !has ? null : mast.KeepFittings ? RailSpec.AsBuilt(mast, stock.Rail)
+                    : RailSpec.For(mast, stock.Rail, WinchPlacer.TopDeck(Session.Hull, mast.Foot) ?? mast.Foot.y));
+                return;
+            }
+            if (!has)
+                return;
+            float up = rail.Up, far = rail.Out;
+            if (Number("Rail's height", ref up, 0.1f, stock.Length * mast.Scale, 0.05f, "m") | Number("Out from centre", ref far, 0.05f, 2f, 0.02f, "m"))
+                Session.SetRail(mast, new RailSpec { Up = up, Out = far });
         }
 
         private bool nestFields;
@@ -1410,7 +1433,7 @@ namespace ShipBuilder
             Need old = Chosen();
             if (swapping && old != null && old.Met && need.Met && !IsChosen(need))
             {
-                WinchSpots.Swap(old, need);
+                WinchSpots.Swap(old, need, Session.Catalog);
                 Session.Touch();
             }
             swapping = false;
@@ -1448,7 +1471,7 @@ namespace ShipBuilder
                 PulleyFields(chosen);
             else if (placing)
             {
-                GUILayout.Label("<b>Click where the winch goes</b>\n\nOn a mast, the deck, a rail or a wall. It snaps to eight places round a mast, to the "
+                GUILayout.Label("<b>Click where the winch goes</b>\n\nOn a mast, its fife rail, the deck, a rail or a wall. It snaps to eight places round a mast, to the "
                                 + "height of the winches there, to where her builders put such winches and to the centreline; hold Shift to go without.", wrapped);
                 if (GUILayout.Button("Back"))
                     StopPlacing();
@@ -1474,8 +1497,15 @@ namespace ShipBuilder
         {
             WinchSpec winch = need.Winch;
             GUILayout.Label("The winch is " + Where(winch) + ".", wrapped);
-            MastSpec mast = WinchSpots.MastUnder(Session.Work, Session.Catalog, winch);
-            if (mast != null)
+            MastSpec mast = WinchSpots.MastUnder(Session.Work, Session.Catalog, winch), railed = RailEdits.Under(Session.Work, Session.Catalog, winch.Position);
+            if (railed != null)
+            {
+                RailFrame rail = RailFrame.Of(railed, Session.Catalog.Mast(railed.Template));
+                float along = rail.Along(winch.Position);
+                if (Number("Along the rail", ref along, -rail.Most, rail.Most, 0.05f, "m"))
+                    Session.Put(need, rail.Winch(winch, along, RailEdits.IsForRails(Session.Catalog, winch)));
+            }
+            else if (mast != null)
             {
                 MastInfo stock = Session.Catalog.Mast(mast.Template);
                 WinchSpots.Around(mast, winch, out float around, out float up);
@@ -1573,6 +1603,8 @@ namespace ShipBuilder
 
         private string Where(WinchSpec winch)
         {
+            if (RailEdits.Under(Session.Work, Session.Catalog, winch.Position) is MastSpec railed)
+                return $"on the fife rail of mast {Session.Work.Masts.IndexOf(railed) + 1}";
             MastSpec mast = WinchSpots.MastUnder(Session.Work, Session.Catalog, winch);
             if (mast == null)
                 return StayMath.Turned(winch.Angles, Vector3.forward).y > 0.7f ? "on deck" : "on the side of something";
