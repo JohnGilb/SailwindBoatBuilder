@@ -6,7 +6,7 @@
     <AssemblyName Condition="'$(BuildName)' != ''">$(BuildName)</AssemblyName>
     <AssemblyName Condition="'$(BuildName)' == ''">ShipBuilder</AssemblyName>
     <RootNamespace>ShipBuilder</RootNamespace>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
     <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
