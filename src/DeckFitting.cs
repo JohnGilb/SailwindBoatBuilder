@@ -187,15 +187,28 @@ namespace ShipBuilder
                 && Seen(option.transform).Any() && !option.GetComponentInChildren<Mast>(true) && !option.GetComponentInChildren<HullPlayerCollider>(true)
                 && !option.GetComponentInChildren<GoPointerButton>(true);
 
-            // On other ships only if the handle is part of its stand. Else there is no telling what belongs to it.
+            // Lowland Craft's: the handle and the pieces of the pump side by side in the option.
+            BoatPartOption PumpToOrder(Transform holder)
+            {
+                var option = holder.GetComponent<BoatPartOption>();
+                return option && !option.GetComponent<MeshFilter>() && (option.childOptions == null || option.childOptions.All(c => !c))
+                    && (!option.walkColObject || option.walkColObject.transform.IsChildOf(Rig.WalkedCopy(ship))) && !option.GetComponentInChildren<Mast>(true)
+                    && !option.GetComponentInChildren<HullPlayerCollider>(true) && option.GetComponentsInChildren<GoPointerButton>(true).All(b => b is BilgePump) ? option : null;
+            }
+
+            // On other ships only if the handle is part of its stand, or a pump is a part one orders, with all that is in it. Else there
+            // is no telling what belongs to it.
             void Stands(bool pump)
             {
                 foreach (Component handle in HandlesOf(model, pump).Where(h => !(h is GPButtonSteeringWheel wheel) || wheel.attachedRudder))
                 {
                     Transform stand = handle.transform.parent;
-                    if (stand == model || !stand.GetComponent<MeshFilter>() || found.Any(f => f.Parts.Contains(stand)))
+                    BoatPartOption whole = pump ? PumpToOrder(stand) : null;
+                    if (stand == model || !stand.GetComponent<MeshFilter>() && !whole || found.Any(f => f.Parts.Contains(stand)))
                         continue;
                     var fitting = new DeckFitting(ship, PathOf(stand, model), new[] { stand }, pump ? Pump : Helm);
+                    if (whole && whole.walkColObject && fitting.twins.Count == 0) // what people walk into may be a simpler shape
+                        fitting.twins.Add(whole.walkColObject.transform);
                     if (fitting.Box.size.magnitude < LargestStand)
                         found.Add(fitting);
                 }

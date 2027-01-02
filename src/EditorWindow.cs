@@ -166,7 +166,7 @@ namespace ShipBuilder
                 yardErrors = Session.SailErrors(NameOf).ToList();
                 fittings = Session.Fittings();
                 toOrder = Session.FittingsToOrder();
-                if (fittings.Count == 0 && tab == Tab.Deck)
+                if (!HasDeck && tab == Tab.Deck)
                     tab = Tab.Masts;
             }
             LookForFixes();
@@ -769,7 +769,7 @@ namespace ShipBuilder
             Page(Tab.Stays, "Stays");
             Page(Tab.Sails, "Sails");
             Page(Tab.Winches, "Winches");
-            if (fittings.Count > 0)
+            if (HasDeck)
                 Page(Tab.Deck, "Deck");
             GUILayout.FlexibleSpace();
             GUI.enabled = Session.CanUndo;
@@ -1662,6 +1662,9 @@ namespace ShipBuilder
         private List<FittingInfo> fittings = new List<FittingInfo>();
         private List<string> toOrder = new List<string>();
         private string fittingKey;
+
+        /// <summary>There is something to move, or a helm to add: a ship with a tiller may have nothing that moves.</summary>
+        private bool HasDeck => fittings.Count > 0 || Session.HelmsToLend().Count > 0;
 
         private void Deck()
         {
