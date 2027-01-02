@@ -10,8 +10,6 @@ namespace ShipBuilder
         private class Part
         {
             public MeshFilter Of;
-            /// <summary>Among all mesh filters of the mast, as a copy of it has them in the same order.</summary>
-            public int Index;
             /// <summary>The pieces of its mesh that are the rail's, and the others. None of either if the mesh is the rail's as a whole.</summary>
             public List<int> Rail = new List<int>(), Others = new List<int>();
         }
@@ -60,13 +58,11 @@ namespace ShipBuilder
             float length = Rig.MastLength(mast), radius = Rig.MastRadius(mast);
             var pieces = new List<DeckGear.Piece>();
             var from = new List<KeyValuePair<Part, int>>();
-            MeshFilter[] all = mast.GetComponentsInChildren<MeshFilter>(true);
-            for (int i = 0; i < all.Length; i++)
+            foreach (MeshFilter filter in mast.GetComponentsInChildren<MeshFilter>(true))
             {
-                MeshFilter filter = all[i];
                 if (!SparShape.IsSeen(filter) || filter.GetComponentsInParent<Component>(true).Any(c => c is Sail || c is GPButtonRopeWinch || c is RopeController || c is Pulley))
                     continue;
-                var part = new Part { Of = filter, Index = i };
+                var part = new Part { Of = filter };
                 Matrix4x4 to = mast.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
                 foreach (KeyValuePair<int, Bounds> piece in MeshParts.Boxes(filter.sharedMesh, to) ?? new Dictionary<int, Bounds> { { -1, SparShape.In(mast.transform, filter) } })
                 {
@@ -123,14 +119,16 @@ namespace ShipBuilder
         }
 
         /// <summary>Takes it off a copy of its mast.</summary>
-        /// <param name="all">The copy's mesh filters as they were before anything was taken off it.</param>
-        public void TakeOff(MeshFilter[] all)
+        /// <param name="copies">Which part of the copy is which of the mast's. Not by number: sails and winches on the mast come and go.</param>
+        public void TakeOff(IDictionary<Transform, Transform> copies)
         {
-            foreach (Part part in parts.Where(p => p.Index < all.Length && all[p.Index]))
-                if (part.Rail.Count > 0)
-                    all[part.Index].sharedMesh = MeshParts.Without(part.Of.sharedMesh, part.Rail);
+            foreach (Part part in parts.Where(p => p.Of))
+                if (!copies.TryGetValue(part.Of.transform, out Transform copy) || !copy)
+                    Debug.LogWarning($"[Ship Builder] {mast.name}: its fife rail has no {part.Of.name} in the copy");
+                else if (part.Rail.Count > 0)
+                    copy.GetComponent<MeshFilter>().sharedMesh = MeshParts.Without(part.Of.sharedMesh, part.Rail);
                 else
-                    all[part.Index].GetComponent<MeshRenderer>().enabled = false;
+                    copy.GetComponent<MeshRenderer>().enabled = false;
         }
 
         /// <summary>A part of the stock mast's walked shape that is this rail's.</summary>

@@ -907,11 +907,11 @@ namespace ShipBuilder
         {
             // The parent is inactive, so nothing in the copy wakes up before it is stripped.
             GameObject copy = Instantiate(template.gameObject, parent);
-            if (copies != null)
-                Pair(template.transform, copy.transform, copies);
+            copies = copies ?? new Dictionary<Transform, Transform>();
+            Pair(template.transform, copy.transform, copies);
             copy.name = "model";
             if (keepFittings && railGone)
-                RailParts.Of(template)?.TakeOff(copy.GetComponentsInChildren<MeshFilter>(true));
+                RailParts.Of(template)?.TakeOff(copies);
             MeshFilter pole = SparShape.Model(copy); // it may be a child, with crosstrees that reach as far as shrouds do
             foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
                          c => c is Sail || c is Pulley || c is RopeEffect || c is RopeController || c is GPButtonRopeWinch).ToList())
