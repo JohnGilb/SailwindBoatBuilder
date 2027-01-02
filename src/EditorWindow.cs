@@ -52,7 +52,10 @@ namespace ShipBuilder
         private List<Problem> yardErrors = new List<Problem>();
         private float nextErrors;
         private int seen;
-        private readonly Outlines outlines = new Outlines();
+        private readonly Outlines outlines = new Outlines(Outlines.Wrong), picks = new Outlines(Outlines.Picked);
+        private object shownPick;
+        private string tying; // the mast whose shrouds go where the next click is
+        private ShroudSpec pointedShrouds;
         private Grip dragging;
         private Vector2 scroll, listScroll;
         private Rect window, launcher;
@@ -70,8 +73,15 @@ namespace ShipBuilder
 
         private void OnDestroy()
         {
-            outlines.Clear();
+            ClearOutlines();
             ghost.Clear();
+        }
+
+        private void ClearOutlines()
+        {
+            outlines.Clear();
+            picks.Clear();
+            shownPick = null;
         }
 
 #if DEBUG
@@ -91,7 +101,7 @@ namespace ShipBuilder
                 boat = null;
             if (!boat || !Open)
             {
-                outlines.Clear();
+                ClearOutlines();
                 ghost.Clear();
             }
             if (!boat)
@@ -101,6 +111,7 @@ namespace ShipBuilder
                 PointedAt = null;
                 StopPicking();
                 StopPlacing();
+                StopTying();
                 return;
             }
             if (Session == null)
@@ -108,21 +119,25 @@ namespace ShipBuilder
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
                 Session = new EditSession(yard);
             OverWindow = (Open ? window : launcher).Contains(Mouse);
-            PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? pointedPulley?.At ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
+            PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? pointedPulley?.At ?? FirstFoot() ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
             HasMouse = dragging != null || OverWindow || PointedAt != null || Open && pointed != null;
             if (!Open)
                 return;
             Session.Update();
             if (!Session.Started)
             {
-                outlines.Clear();
+                ClearOutlines();
                 ghost.Clear();
                 return;
             }
             if (tab != Tab.Winches)
                 StopPlacing();
+            if (tab != Tab.Masts || addingMast || tying != mastName)
+                StopTying();
             if (Picking)
                 Point();
+            else if (tying != null)
+                PointShrouds();
             else if (placing)
                 PointWinch();
             else
@@ -132,7 +147,16 @@ namespace ShipBuilder
                 Session.Undo();
             if (command && Input.GetKeyDown(KeyCode.Y))
                 Session.Redo();
-            if (Time.unscaledTime > nextErrors || seen != Session.Generation)
+            object pick = Picked();
+            bool again = Time.unscaledTime > nextErrors || seen != Session.Generation;
+            if (again || !ReferenceEquals(pick, shownPick))
+            {
+                shownPick = pick;
+                HashSet<UnityEngine.Object> shown = Session.Shown(tab == Tab.Winches ? Chosen()?.Sail : pick);
+                shown.ExceptWith(Session.Conflicts()); // red tells more
+                picks.Show(Session.Ship, shown);
+            }
+            if (again)
             {
                 nextErrors = Time.unscaledTime + 0.5f;
                 seen = Session.Generation;
@@ -165,6 +189,9 @@ namespace ShipBuilder
                 ghost.Show(new Offer { Thing = mast, Generation = Session.Generation }, () => Session.Preview(mast));
             else if (tab == Tab.Sails && addingSail && hovered is int prefab && Session.Work.Spars().FirstOrDefault(s => s.Name == sparName) is SparSpec spar)
                 ghost.Show(new Offer { Thing = prefab, Spar = sparName, Generation = Session.Generation }, () => Session.Preview(spar, prefab));
+            else if (tying != null)
+                Follow(pointedShrouds != null, new Offer { Thing = pointedShrouds == null ? "" : Feet(pointedShrouds), Spar = tying, Generation = Session.Generation },
+                    () => Session.PreviewShrouds(tying, pointedShrouds), shape => true);
             else if (tab == Tab.Masts && !addingMast && shroudsPointedAt != null && !Session.Changing && Session.Work.Masts.Any(m => m.Name == shroudsPointedAt))
                 ghost.Show(new Offer { Thing = "shrouds", Spar = shroudsPointedAt, Generation = Session.Generation }, () => Session.PreviewShrouds(shroudsPointedAt));
             else if (Picking && start != null)
@@ -389,7 +416,7 @@ namespace ShipBuilder
 
         private IEnumerable<Grip> Grips()
         {
-            if (Session?.Work == null || Picking)
+            if (Session?.Work == null || Picking || tying != null)
                 yield break;
             ShipLayout work = Session.Work;
             if (tab == Tab.Masts)
@@ -567,6 +594,36 @@ namespace ShipBuilder
             start = pointed = null;
         }
 
+        /// <summary>The next click on the ship makes the foremost shroud fast there, and the others next to it.</summary>
+        private void PointShrouds()
+        {
+            MastSpec mast = Session.Work.Masts.FirstOrDefault(m => m.Name == tying);
+            if (mast?.Shrouds == null)
+            {
+                StopTying();
+                return;
+            }
+            pointedShrouds = OverCorner ? null : Session.PickShrouds(MouseRay, mast);
+            if (pointedShrouds == null || !Input.GetMouseButtonDown(0))
+                return;
+            mast.Shrouds = pointedShrouds;
+            StopTying();
+            Session.Touch();
+        }
+
+        private void StopTying()
+        {
+            tying = null;
+            pointedShrouds = null;
+        }
+
+        /// <summary>The foot that goes where the mouse is.</summary>
+        private Vector3? FirstFoot() => pointedShrouds == null ? (Vector3?)null
+            : pointedShrouds.Port.Concat(pointedShrouds.Starboard).OrderBy(f => OnScreen(f, out Vector2 at) ? (at - Mouse).sqrMagnitude : float.MaxValue).First();
+
+        /// <summary>To the nearest few centimetres, so that the shape isn't made anew for every small move of the mouse.</summary>
+        private static string Feet(ShroudSpec spec) => $"{spec.Aft:0.00} {spec.Out:0.00} {spec.Up:0.00}";
+
         /// <summary>The next click on the ship puts the winch of the chosen line there.</summary>
         private void PointWinch()
         {
@@ -624,6 +681,8 @@ namespace ShipBuilder
                 GUI.color = Color.white;
                 GUI.Label(new Rect(turning.x + 14f, turning.y - 13f, 190f, 26f), Where(PulleySpots.AsWinch(pointedPulley)), solidText);
             }
+            if (FirstFoot() is Vector3 tied && OnScreen(tied, out Vector2 foot))
+                GUI.Label(HandleRect(foot, true), "o", handle);
             if (Picking)
             {
                 if (start != null && StayMath.PointOf(Session.Work, start, out Vector3 first) && OnScreen(first, out Vector2 from))
@@ -998,8 +1057,25 @@ namespace ShipBuilder
                 Session.Touch();
             }
             if (Number("Below the head", ref shrouds.Down, 0f, Session.Catalog.Mast(mast.Template) is MastInfo stock ? stock.Length * mast.Scale * 0.6f : 5f, 0.05f, "m")
-                | Number("Aft of the mast", ref shrouds.Aft, -3f, 6f, 0.05f, "m") | Number("Apart", ref shrouds.Apart, 0.2f, 2f, 0.05f, "m"))
+                | Number("Aft of the mast", ref shrouds.Aft, -ShroudEdits.FurthestFore, ShroudEdits.FurthestAft, 0.05f, "m") | Number("Apart", ref shrouds.Apart, 0.2f, 2f, 0.05f, "m")
+                | Number("Out from the rail", ref shrouds.Out, -ShroudEdits.FurthestIn, ShroudEdits.FurthestBeyond, 0.05f, "m")
+                | Number("Up from the rail", ref shrouds.Up, -ShroudEdits.Lowest, ShroudEdits.MostUp, 0.05f, "m"))
                 Session.Touch();
+            if (GUILayout.Toggle(tying == mast.Name, tying == mast.Name ? "Click on the ship where the foremost goes..." : "Click where they go on the ship...", GUI.skin.button) != (tying == mast.Name))
+            {
+                if (tying == null)
+                    tying = mast.Name;
+                else
+                    StopTying();
+            }
+            if (GUILayout.Button("Place them for me") && ShroudEdits.For(Session.Work, mast, Session.Catalog, Session.Hull) is ShroudSpec usual)
+            {
+                shrouds.Down = usual.Down;
+                shrouds.Aft = usual.Aft;
+                shrouds.Apart = usual.Apart;
+                shrouds.Out = shrouds.Up = 0f;
+                Session.Touch();
+            }
             bool climbed = GUILayout.Toggle(shrouds.Ratlines, " With rungs to climb (sails can't swing through)");
             if (climbed != shrouds.Ratlines)
             {

@@ -473,6 +473,11 @@ namespace ShipBuilder
             return parts;
         }
 
+        /// <summary>What to outline for a part that is picked. A winch or a pulley shows by its handle.</summary>
+        public HashSet<UnityEngine.Object> Shown(object part) => new HashSet<UnityEngine.Object>((!rig || part == null ? new Renderer[0]
+            : part is SailSpec sail ? Looks(Hung(sail).Key) : part is FittingInfo ? LooksOf(part) : part is SparSpec spar && !(part is SpritSpec) ? Looks(MastOf(spar))
+            : new Renderer[0]).Cast<UnityEngine.Object>());
+
         // ---- Where things are, for the camera ----
 
         /// <summary>The middle of the parts and how far they reach from there, in the world. False if there is nothing to see.</summary>
@@ -593,6 +598,14 @@ namespace ShipBuilder
         {
             mast.Shrouds = ShroudEdits.For(copy, mast, Catalog, Hull);
             return mast.Shrouds == null ? null : ShroudBuilder.Shape(Ship, mast, Catalog);
+        }
+
+        public GameObject PreviewShrouds(string mast, ShroudSpec shrouds)
+        {
+            ShipLayout copy = ShipLayout.FromJson(Work.ToJson());
+            MastSpec same = copy.Masts.First(m => m.Name == mast);
+            same.Shrouds = shrouds;
+            return ShroudBuilder.Shape(Ship, same, Catalog);
         }
 
         public GameObject PreviewStay() => Rig.StayGhost(Ship, new StaySpec().Radius);
@@ -862,6 +875,13 @@ namespace ShipBuilder
             Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
             Vector3? hull = Hull.Hit(from, way, out Vector3 normal);
             return PulleySpots.Pick(Work, Catalog, from, way, hull, normal, need.Sail.SheetPoint, snap);
+        }
+
+        /// <summary>A mast's shrouds as they would be if the foremost were made fast where the mouse is, or null.</summary>
+        public ShroudSpec PickShrouds(Ray mouse, MastSpec mast)
+        {
+            Vector3 from = Ship.transform.InverseTransformPoint(mouse.origin), way = Ship.transform.InverseTransformDirection(mouse.direction);
+            return Hull.Hit(from, way, out _) is Vector3 point ? ShroudEdits.At(Work, mast, point, Catalog, Hull) : null;
         }
 
         /// <param name="pulley">Null takes it off, so that the sheet runs straight to its winch.</param>

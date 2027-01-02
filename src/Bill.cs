@@ -258,6 +258,11 @@ namespace ShipBuilder
                     sum += asked;
                     continue;
                 }
+                if (part.partOptions.Any(rig.HidesFitting))
+                {
+                    sum += asked;
+                    continue;
+                }
                 bool oldHidden = rig.HidesNest(old), nextHidden = rig.HidesNest(next);
                 if (oldHidden || nextHidden)
                     nests += asked - Asked(oldHidden ? 0 : old.basePrice, nextHidden ? 0 : next.basePrice,

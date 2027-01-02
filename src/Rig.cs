@@ -403,6 +403,9 @@ namespace ShipBuilder
                             fitting.walkColObject.SetActive(false);
                     }
             }
+            foreach (BoatPartOption fitting in refs.GetComponentsInChildren<BoatPartOption>(true).Where(HidesFitting))
+                foreach (GameObject part in new[] { fitting.gameObject, fitting.walkColObject }.Concat(fitting.childOptions ?? new GameObject[0]).Where(p => p && !stays.Contains(p)))
+                    part.SetActive(false);
             foreach (GameObject part in RigOnTheHull().Concat(WholeRig.Contents(refs, wholeRigs)).Where(p => p.activeSelf).ToList())
             {
                 if (!hidden.Contains(part))
@@ -465,6 +468,19 @@ namespace ShipBuilder
                 Mast on = nest.GetComponentsInParent<Mast>(true).FirstOrDefault();
                 return kept.Select(m => m.Template.Find()).Any(m => m && (on ? m == on : StockNest.Holds(m, StockNest.At(refs, nest), all)));
             });
+        }
+
+        /// <summary>
+        /// This part of the yard's menu belongs to a stock mast that is hidden, but isn't below it: the San Juan's shrouds, or the
+        /// Starling's reinforcements. The game only fits those with that mast, so they can't stay without it.
+        /// </summary>
+        public bool HidesFitting(BoatPartOption option)
+        {
+            if (!option || option.requires == null || option.GetComponentsInParent<Mast>(true).Length > 0)
+                return false;
+            List<Mast> on = option.requires.Where(r => r).Select(r => r.GetComponent<Mast>()).Where(m => m && IsUpright(m) && Hides(m)).ToList();
+            return on.Count > 0 && StockNest.Of(option).Count == 0 // those have rules of their own
+                && !on.All(m => Layout.Masts.Any(k => k.KeepFittings && k.Template.Find() == m));
         }
 
         /// <summary>What was hidden though it isn't an option, so that the game won't bring it back itself.</summary>
@@ -754,7 +770,8 @@ namespace ShipBuilder
             MeshCollider source = shared ? null : template.walkColMast.GetComponent<MeshCollider>();
             if (source && source.sharedMesh.isReadable)
             {
-                Mesh mesh = Instantiate(source.sharedMesh);
+                Mesh mesh = Instantiate(spec.KeepFittings || StockJoints.Of(template) != null ? source.sharedMesh
+                    : DeckGear.Without(source.sharedMesh, MastLength(template), MastRadius(template)));
                 meshes.Add(mesh);
                 mesh.vertices = mesh.vertices.Select(v => turn * v * spec.Scale).ToArray();
                 mesh.RecalculateBounds();
@@ -810,7 +827,7 @@ namespace ShipBuilder
             && Quaternion.Inverse(mast.transform.rotation) * m.transform.TransformVector(m.sharedMesh.bounds.size) is Vector3 size
             && Mathf.Abs(size.z) > MastLength(mast) * 0.4f);
 
-        private static bool ReachesAway(Transform mast, Transform fitting, Mesh mesh)
+        private static bool ReachesAway(Transform mast, Transform fitting, Mesh mesh, float reach = FittingReach)
         {
             if (!mesh)
                 return false;
@@ -819,13 +836,13 @@ namespace ShipBuilder
             {
                 var side = new Vector3((corner & 1) * 2 - 1, (corner & 2) - 1, (corner & 4) / 2 - 1);
                 Vector3 at = mast.InverseTransformPoint(fitting.TransformPoint(bounds.center + Vector3.Scale(bounds.extents, side)));
-                if (new Vector2(at.x, at.y).magnitude > FittingReach)
+                if (new Vector2(at.x, at.y).magnitude > reach)
                     return true;
             }
             return false;
         }
 
-        private const float FittingReach = 1f;
+        private const float FittingReach = 1f, CapReach = 1.15f; // caps hold a topmast to the mast beside it
 
         /// <summary>Some bowsprits have their model elsewhere.</summary>
         public static float MastLength(Mast template) =>
@@ -850,15 +867,18 @@ namespace ShipBuilder
                     DestroyImmediate(script);
             if (!keepFittings)
             {
+                float reach = StockJoints.Of(template) == null ? FittingReach : CapReach;
                 MeshFilter[] all = copy.GetComponentsInChildren<MeshFilter>(true);
-                List<MeshFilter> away = all.Where(f => f.transform != copy.transform && f != pole && ReachesAway(copy.transform, f.transform, f.sharedMesh)).ToList();
+                List<MeshFilter> away = all.Where(f => f.transform != copy.transform && f != pole && ReachesAway(copy.transform, f.transform, f.sharedMesh, reach)).ToList();
                 // Without them there may be no mast left to see: then it is drawn in one mesh with one of them.
                 bool bare = !all.Except(away).Any(f => SparShape.IsSeen(f) && SparShape.Span(copy.transform, f) > MastLength(template) * 0.8f)
                     && SparShape.Pieces(template.gameObject).Count == 0;
                 foreach (MeshFilter fitting in away.Where(f => f))
                 {
-                    Mesh near = bare && SparShape.IsSeen(fitting)
-                        ? MeshParts.Near(fitting.sharedMesh, copy.transform.worldToLocalMatrix * fitting.transform.localToWorldMatrix, FittingReach) : null;
+                    Matrix4x4 to = copy.transform.worldToLocalMatrix * fitting.transform.localToWorldMatrix;
+                    // Otherwise only its bands: there are rungs near the mast, too.
+                    Mesh near = !SparShape.IsSeen(fitting) ? null : bare ? MeshParts.Near(fitting.sharedMesh, to, FittingReach)
+                        : MeshParts.Only(fitting.sharedMesh, to, box => DeckGear.IsBand(box, MastRadius(template)));
                     if (near)
                         fitting.sharedMesh = near;
                     else
@@ -867,8 +887,45 @@ namespace ShipBuilder
             }
             foreach (GameObject piece in SparShape.Pieces(template.gameObject))
                 CopyPiece(piece, template.transform, copy.transform);
+            if (!keepFittings)
+            {
+                if (StockJoints.Of(template) == null) // a topmast has none, but it may have crosstrees at its foot
+                    DeckGear.Strip(copy.transform, MastLength(template), MastRadius(template));
+                PoleFromBelow(template, copy.transform);
+            }
             copy.SetActive(true);
             return copy.transform;
+        }
+
+        /// <summary>
+        /// Some topmasts are only fittings for the upper part of the mast they stand on (the Starling's topmast rig). By itself it
+        /// would be a row of blocks in the air, so it gets that part of the pole.
+        /// </summary>
+        private static void PoleFromBelow(Mast template, Transform copy)
+        {
+            const float reach = 0.8f, covered = 0.75f, tip = 1.5f;
+            var option = template.GetComponent<BoatPartOption>();
+            if (!option || option.requires == null || !SparShape.Read(template.gameObject, out SparShape shape))
+                return;
+            List<MeshFilter> below = option.requires.Where(r => r && r.gameObject != template.gameObject).Select(r => r.GetComponent<Mast>())
+                .Where(m => m && IsUpright(m)).Select(SparShape.SeenPole).Where(f => f && f.sharedMesh.isReadable).ToList();
+            if (below.Count == 0 || MeshParts.Covered(copy.GetComponentsInChildren<MeshFilter>(true).Where(SparShape.IsSeen)
+                    .Select(f => new KeyValuePair<Mesh, Matrix4x4>(f.sharedMesh, copy.worldToLocalMatrix * f.transform.localToWorldMatrix)), -shape.Length, shape.Above, reach) > covered)
+                return;
+            foreach (MeshFilter pole in below)
+            {
+                Matrix4x4 to = template.transform.worldToLocalMatrix * pole.transform.localToWorldMatrix;
+                Mesh part = MeshParts.Between(pole.sharedMesh, to, -shape.Length, shape.Above, tip, reach);
+                if (!part)
+                    continue;
+                var made = new GameObject("pole") { layer = copy.gameObject.layer };
+                made.transform.SetParent(copy, false);
+                // A little thicker, for when it stands just where it did, on that very mast.
+                made.transform.localScale = new Vector3(1.02f, 1.02f, 1f);
+                made.AddComponent<MeshFilter>().sharedMesh = part;
+                made.AddComponent<MeshRenderer>().sharedMaterials = pole.GetComponent<MeshRenderer>().sharedMaterials;
+                return;
+            }
         }
 
         /// <summary>Only what one sees of it, as it is to the mast.</summary>

@@ -28,6 +28,8 @@
 - `HelmSpec` is a helm that was added, `HelmEdits` finds its place and has its rules, and `HelmBuilder` copies it from one of the
   ship's own. `AddedHelm` on its wheel keeps the wheels from working against each other.
 - `Ghost` is the green shape of what isn't there yet; `EditorWindow.ShowGhost` says what it is for.
+- `DeckGear` takes fife rails and the like off copied masts, by name or by shape, from what is seen and what is walked into.
+  `MeshParts` splits and cuts meshes for it.
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.
 - `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
   in that mod's repository: change it there and copy it over.

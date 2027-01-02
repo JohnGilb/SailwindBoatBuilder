@@ -20,6 +20,9 @@ namespace ShipBuilder
         private const float Inboard = 0.08f; // from the edge of the rail
         private const float LowestRail = 1f, HighestRail = 1.8f; // below and above the deck at the mast
         private const float NarrowestFoot = 0.35f;
+        private const float WidestApart = 1.5f;
+        /// <summary>How far the Captain may put them from the rail, and from the mast.</summary>
+        public const float FurthestIn = 6f, FurthestBeyond = 1.5f, Lowest = 4f, MostUp = 3f, FurthestFore = 6f, FurthestAft = 10f;
 
         // ---- The rule ----
 
@@ -56,6 +59,13 @@ namespace ShipBuilder
                 Radius = Mathf.Clamp(length * 0.0015f, 0.015f, 0.035f),
                 Ratlines = mast.Nest != null // or nobody gets up there
             };
+            // Of a mast that leans, they go by where it passes the deck, and the last one pulls against its rake.
+            Vector3 head = Top(mast, spec, catalog), way = head - mast.Foot;
+            float deck = Deck(layout, mast, catalog, hull), passes = mast.Foot.z + way.z * Mathf.Clamp01((deck - mast.Foot.y) / Mathf.Max(1f, way.y));
+            spec.Aft += Mathf.Round((mast.Foot.z - passes) * 20f) / 20f;
+            float raked = passes - head.z, reached = mast.Foot.z - passes;
+            if (raked > 0f)
+                spec.Apart = Mathf.Round(Mathf.Clamp((raked - (spec.Aft - reached)) / (spec.Ropes - 1), spec.Apart, WidestApart) * 20f) / 20f;
             return Settle(layout, mast, spec, catalog, hull) ? spec : null;
         }
 
@@ -71,9 +81,17 @@ namespace ShipBuilder
             const float farther = 1f;
             float widest = wide.Max();
             int best = wide[0] > 0f && wide[0] > widest - farther ? 0 : wide.FindLastIndex(w => w > widest - farther);
-            spec.Port = rails[best].Port;
-            spec.Starboard = rails[best].Starboard;
-            return wide[best] > 0f;
+            // A mast on the keel has the inside of the hull beside it, and ropes to that would go through the deck.
+            bool Open(int i) => wide[i] > 0f && rails[i].Port.Concat(rails[i].Starboard).All(f => !IsCovered(hull, f, masthead));
+            if (!Open(best))
+            {
+                int open = Enumerable.Range(0, rails.Count).LastOrDefault(i => wide[i] > widest - farther && Open(i));
+                best = Open(open) ? open : best;
+            }
+            // Only now to where the Captain wants them, or moving them could change which rail they are measured from.
+            spec.Port = Moved(rails[best].Port, -1f);
+            spec.Starboard = Moved(rails[best].Starboard, 1f);
+            return wide[best] > 0f && spec.Port.Count > 0 && spec.Starboard.Count > 0;
 
             List<Vector3> Side(float side, float deck)
             {
@@ -83,6 +101,46 @@ namespace ShipBuilder
                         feet.Add(foot);
                 return feet;
             }
+
+            List<Vector3> Moved(List<Vector3> rail, float side) => rail
+                .Select(r => new Vector3(side * Mathf.Max(NarrowestFoot, Mathf.Abs(r.x) + spec.Out), r.y + spec.Up, r.z))
+                .Where(f => f.y < masthead.y - 1f).ToList();
+        }
+
+        /// <summary>
+        /// The same shrouds, with the foremost foot where the Captain points, and the others following the rail as far from it.
+        /// Null if there is no rail abreast of that place, or it is too far off.
+        /// </summary>
+        public static ShroudSpec At(ShipLayout layout, MastSpec mast, Vector3 point, IRigCatalog catalog, IHull hull)
+        {
+            ShroudSpec was = mast.Shrouds ?? For(layout, mast, catalog, hull);
+            float aft = mast.Foot.z - point.z;
+            if (was == null || aft < -FurthestFore || aft > FurthestAft || Mathf.Abs(point.x) < NarrowestFoot)
+                return null;
+            var spec = new ShroudSpec { Ropes = was.Ropes, Down = was.Down, Aft = aft, Apart = was.Apart, Radius = was.Radius, Ratlines = was.Ratlines };
+            if (!Settle(layout, mast, spec, catalog, hull))
+                return null;
+            List<Vector3> feet = point.x < 0f ? spec.Port : spec.Starboard;
+            if (Mathf.Abs(feet[0].z - point.z) > 0.01f)
+                return null;
+            spec.Out = Mathf.Abs(point.x) - Mathf.Abs(feet[0].x);
+            spec.Up = point.y - feet[0].y;
+            return spec.Out >= -FurthestIn && spec.Out <= FurthestBeyond && spec.Up >= -Lowest && spec.Up <= MostUp
+                && Settle(layout, mast, spec, catalog, hull) ? spec : null;
+        }
+
+        /// <summary>The rope from there to the masthead goes through a deck or a roof.</summary>
+        private static bool IsCovered(IHull hull, Vector3 foot, Vector3 masthead)
+        {
+            const float clear = 0.4f, step = 0.5f, farthest = 6f;
+            Vector3 way = (masthead - foot).normalized;
+            for (float at = clear; at < farthest; at += step)
+            {
+                Vector3 low = foot + way * at, high = low + way * step;
+                if (hull.Bare(low.x, low.z).Any(y => y >= low.y && y < high.y))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>The decks over this one, from the lowest up.</summary>

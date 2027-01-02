@@ -234,6 +234,8 @@ namespace ShipBuilder
         public int Ropes = 2;
         /// <summary>From the masthead down to where they are made fast, from the mast aft to the foot of the first, and between feet.</summary>
         public float Down = 0.3f, Aft = 0.5f, Apart = 0.6f;
+        /// <summary>From the rail, where the feet go by themselves: outboard and up. Negative is inboard and down.</summary>
+        public float Out, Up;
         public float Radius = 0.025f;
         /// <summary>With rungs, to climb them.</summary>
         public bool Ratlines;

@@ -65,6 +65,35 @@ namespace ShipBuilder.Tests
             Assert.AreEqual(1f, spec.Port[0].y, 0.001f);
         }
 
+        /// <summary>A deck at 2 m right across, with the inside of the hull under it, where the mast stands.</summary>
+        private class Deep : Hull
+        {
+            public override List<float> Surfaces(float x, float z) => Mathf.Abs(x) > 3.5f ? new List<float>() : Mathf.Abs(x) > 3.2f ? new List<float> { 2f, 2.8f }
+                : new List<float> { Mathf.Abs(x) * 0.5f - 1f, 2f };
+            public override List<float> Bare(float x, float z) => Surfaces(x, z);
+        }
+
+        [Test]
+        public void OnTheKeelTheyStillGoToTheRailAndNotToTheHold()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Foot = new Vector3(0f, -1f, 0f);
+            ShroudSpec made = ShroudEdits.For(Make.Layout(mast), mast, new Shrouded(), new Deep());
+            Assert.AreEqual(2.8f, made.Port[0].y, 0.001f);
+            Assert.AreEqual(2.8f, made.Starboard[1].y, 0.001f);
+        }
+
+        [Test]
+        public void OnTheKeelTheyGoToTheSideOfTheHullWhereTheCaptainPoints()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            mast.Foot = new Vector3(0f, -1f, 0f);
+            Vector3 point = new Vector3(-3.1f, 1.5f, -2f); // under the deck, so the rope passes it
+            ShroudSpec made = ShroudEdits.At(Make.Layout(mast), mast, point, new Shrouded(), new Deep());
+            Assert.Less(Vector3.Distance(point, made.Port[0]), 0.01f);
+            Assert.AreEqual(-point.x, made.Starboard[0].x, 0.01f);
+        }
+
         [Test]
         public void ATallMastNeedsThem() => Assert.IsTrue(Lacks(Make.Mast("m", 0f)));
 
@@ -173,6 +202,50 @@ namespace ShipBuilder.Tests
             {
                 ShroudEdits.Required = was;
             }
+        }
+
+        [Test]
+        public void TheForemostGoesWhereTheCaptainPoints()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            ShipLayout layout = Make.Layout(mast);
+            mast.Shrouds = ShroudEdits.For(layout, mast, new Shrouded(), Deck);
+            var point = new Vector3(-1.2f, 1.4f, -1.5f);
+            ShroudSpec made = ShroudEdits.At(layout, mast, point, new Shrouded(), Deck);
+            Assert.Less((made.Port[0] - point).magnitude, 0.001f);
+            Assert.Less((made.Starboard[0] - new Vector3(1.2f, 1.4f, -1.5f)).magnitude, 0.001f);
+            Assert.AreEqual(mast.Shrouds.Apart, made.Port[0].z - made.Port[1].z, 0.001f);
+            Assert.AreEqual(-1.2f, made.Port[1].x, 0.001f);
+
+            mast.Shrouds = made; // and they stay there, as far from the rail, when the mast moves
+            mast.Foot.z = 2f;
+            ShroudEdits.Follow(layout, new Shrouded(), Deck, false);
+            Assert.Less((made.Port[0] - new Vector3(-1.2f, 1.4f, 0.5f)).magnitude, 0.001f);
+            Assert.AreEqual(made.Out, ShipLayout.FromJson(layout.ToJson()).Masts[0].Shrouds.Out);
+        }
+
+        [Test]
+        public void TheyDontGoWhereThereIsNoRailOrTooFarOff()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            ShipLayout layout = Make.Layout(mast);
+            foreach (Vector3 point in new[] { new Vector3(1f, 1f, 11f), new Vector3(0.1f, 1f, -1f), new Vector3(5f, 1f, -1f), new Vector3(1f, 9f, -1f) })
+                Assert.IsNull(ShroudEdits.At(layout, mast, point, new Shrouded(), Deck));
+        }
+
+        [Test]
+        public void TheLastOnePullsAgainstARake()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            float Last(float rake)
+            {
+                mast.Lean = new Vector3(-rake, 0f, 0f);
+                ShipLayout layout = Make.Layout(mast);
+                ShroudSpec made = ShroudEdits.For(layout, mast, new Shrouded(), Deck);
+                return made.Port.Last().z - ShroudEdits.Top(mast, made, new Shrouded()).z;
+            }
+            Assert.Less(Last(0f), 0f);
+            Assert.Less(Last(6f), 0.05f);
         }
 
         [Test]

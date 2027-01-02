@@ -142,13 +142,17 @@ namespace ShipBuilder
                 && model.min.x < 0f && model.max.x > 0f && model.min.y < 0f && model.max.y > 0f;
         }
 
+        /// <summary>The pole that one sees of a mast. Its model may be another ship's, and hidden. Null if there is none.</summary>
+        internal static MeshFilter SeenPole(Mast mast) => Below(mast.gameObject).Concat(Listed(mast.gameObject))
+            .Where(f => IsSeen(f) && IsAlong(Around(mast.transform, f), mast.mastHeight)).OrderByDescending(f => Around(mast.transform, f).size.z).FirstOrDefault();
+
         /// <summary>A mesh without a renderer is only there to be measured.</summary>
         internal static bool IsSeen(MeshFilter part) => part.sharedMesh && part.GetComponent<MeshRenderer>() is MeshRenderer looks && looks && looks.enabled;
 
         /// <summary>How much of the spar's length a part covers.</summary>
         internal static float Span(Transform spar, MeshFilter part) => In(spar, part).size.z;
 
-        private static Bounds In(Transform spar, MeshFilter part)
+        internal static Bounds In(Transform spar, MeshFilter part)
         {
             Bounds box = part.sharedMesh.bounds;
             Bounds? all = null;

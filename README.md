@@ -19,6 +19,7 @@ If you take the mod out, a ship you built has her stock masts back, without sail
 In a shipyard, press **Build her freely** and start from the ship's present rig or a bare hull.
 
 - **Masts:** add any mast from any ship. Drag it by its number, or set its place, lean, turn and size.
+  Fife rails and other deck gear around its foot stay behind, as they only fit the ship they were made for.
   It can stand on the top deck, or go down through the decks to the hull, as the builders' own masts often do.
 - **Stays:** click where a stay begins and where it ends: a mast, the deck, the bow. Drag its ends to move them. The window says
   whether it can carry a sail.
@@ -34,6 +35,8 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **The shipbuilder's hammer:** half as large again as a common one, and does all that one does. Every shipyard sells it, on the
   table with the yard's papers, by day. Without the mod it is a common hammer.
 - **Shrouds:** masts over 8 m need them, and get them by themselves. Set how many and where, and whether they have rungs to climb.
+  To put the foremost one on the railing, or anywhere else on the hull, press **Click where they go on the ship...** and click there: the
+  others follow, and so does the other side. **Place them for me** goes back to the mod's own choice.
   If you don't want the rule, set `Require shrouds` to false in the mod's config.
 - **Crow's nests** on any mast, at the height and size you like. Click one from the rungs to climb in, and from inside to get down.
 - **Deck:** move the ship's own helm and bilge pumps, or add more helms like hers: anywhere someone can get at them, turned, tilted
@@ -45,6 +48,7 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
   kept there as "Unfinished". The files are in `BepInEx/config/ShipBuilder/designs`.
 - The buttons Port, Starboard, Bow, Stern, Top and Focus take the camera there; the same one again goes back.
 - Scroll to come right up to what the mouse is on. Hold the right button to move the view.
+- The mast, stay, sail or fitting you have selected is outlined in blue-green on the ship.
 - What you are about to add is shown in green where it would go: masts and sails in a list, shrouds on their button, a stay from its
   first end to the mouse, and a winch, with its twin, under the mouse.
 - Whatever keeps the rig from being finished is outlined in red. Click a problem to go to it; many have a button that solves them.

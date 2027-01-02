@@ -6,18 +6,48 @@ using UnityEngine;
 namespace ShipBuilder
 {
     /// <summary>
-    /// The shipyard's red outline, around whatever keeps the rig from being finished. The yard only shows it on the sail
-    /// that is picked in its own menu, and only on what the sail hits.
+    /// The shipyard's outline: in red around whatever keeps the rig from being finished, and in a light colour around what is
+    /// picked in our window. The yard only shows its own on the sail that is picked in its menu, and only on what the sail hits.
     /// </summary>
     internal class Outlines
     {
         internal const string MarkName = "conflict outline";
+
+        /// <summary>The game has three colours. The second is the one it has round a thing that one points at.</summary>
+        public const int Picked = 1, Wrong = 2;
+
+        private static readonly Color Strong = new Color(0.1f, 1f, 0.9f, 1f);
+
+        private readonly int color;
+        public Outlines(int color) => this.color = color;
+
+        private OutlineEffect lit;
+        private Color was;
+
+        /// <summary>The game's own colour for it is hardly seen on a whole mast in daylight, so that is another while ours is shown.</summary>
+        private void Light(bool on)
+        {
+            if (color != Picked || on == lit)
+                return;
+            if (!on)
+            {
+                lit.lineColor1 = was;
+                lit = null;
+                return;
+            }
+            lit = Camera.main ? Camera.main.GetComponent<OutlineEffect>() : null;
+            if (!lit)
+                return;
+            was = lit.lineColor1;
+            lit.lineColor1 = Strong;
+        }
 
         private readonly Dictionary<Object, GameObject> marks = new Dictionary<Object, GameObject>();
 
         /// <param name="parts">Renderers, and objects of the copy of the ship that people walk on.</param>
         public void Show(BoatRefs ship, ICollection<Object> parts)
         {
+            Light(parts.Count > 0);
             // A mark goes with the part it is on.
             foreach (Object gone in marks.Where(m => !m.Value || !parts.Contains(m.Key)).Select(m => m.Key).ToList())
             {
@@ -35,15 +65,17 @@ namespace ShipBuilder
 
         public void Clear()
         {
+            Light(false);
             foreach (GameObject mark in marks.Values.Where(m => m))
                 Object.Destroy(mark);
             marks.Clear();
         }
 
-        private static GameObject Make(Transform parent)
+        private GameObject Make(Transform parent)
         {
             GameObject mark = Object.Instantiate(ShipyardUI.instance.obstructionOutlinePrefab, parent, false);
             mark.name = MarkName;
+            mark.GetComponent<Outline>().color = color;
             Object.DestroyImmediate(mark.GetComponent<ObstructionOutline>()); // it takes the outline away at once
             return mark;
         }
@@ -52,7 +84,7 @@ namespace ShipBuilder
         /// The effect draws any renderer it is told to. Its own stays empty: the effect trips over materials without a
         /// texture on the renderer that the outline is on.
         /// </summary>
-        private static GameObject Around(Renderer part)
+        private GameObject Around(Renderer part)
         {
             GameObject mark = Make(part.transform);
             var outline = mark.GetComponent<Outline>();
@@ -63,7 +95,7 @@ namespace ShipBuilder
         }
 
         /// <summary>A thing on the walked copy has no looks of its own, so its shape is drawn where it is on the ship.</summary>
-        private static GameObject Shape(BoatRefs ship, GameObject part)
+        private GameObject Shape(BoatRefs ship, GameObject part)
         {
             Transform copy = part.GetComponentsInParent<Transform>(true).Last(t => t.parent != null || t == part.transform);
             Collider shape = part.GetComponent<Collider>();
