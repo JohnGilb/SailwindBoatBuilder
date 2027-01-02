@@ -77,14 +77,13 @@ namespace ShipBuilder
         {
             mast = OnDeck(layout, mast, catalog, hull);
             WinchSpec model = hull.Winches(WinchSpec.List.Halyard).FirstOrDefault();
-            MastInfo stock = catalog.Mast(mast.Template);
-            if (model == null || stock == null)
+            if (model == null || catalog.Mast(mast.Template) == null)
                 return null;
             float deck = Deck(hull, mast.Foot);
             for (int row = 0; row < 4; row++)
                 foreach (int step in Steps)
                 {
-                    WinchSpec winch = model.OnMast(mast, stock.Radius * mast.Scale, step * 45f, deck - mast.Foot.y + ChestHeight + row * 0.35f);
+                    WinchSpec winch = WinchSeat.On(mast, catalog, model, step * 45f, deck - mast.Foot.y + ChestHeight + row * 0.35f);
                     if (IsFree(layout, winch.Position, Room))
                         return winch;
                 }

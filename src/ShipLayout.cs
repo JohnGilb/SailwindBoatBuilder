@@ -436,14 +436,14 @@ namespace ShipBuilder
         /// <summary>This winch on a mast.</summary>
         /// <param name="degrees">Round the mast, from 0 at the bow, clockwise from above.</param>
         /// <param name="along">Metres up the mast from its foot.</param>
-        /// <param name="radius">Of the mast there.</param>
+        /// <param name="away">From the mast's axis to the winch's origin: see WinchSeat.</param>
         /// <param name="keepTurn">Its own turn stays, as far as it can. Else it is upright.</param>
-        public WinchSpec OnMast(MastSpec mast, float radius, float degrees, float along, bool keepTurn = false)
+        public WinchSpec OnMast(MastSpec mast, float away, float degrees, float along, bool keepTurn = false)
         {
             float angle = degrees * Mathf.Deg2Rad;
             var outward = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
             Vector3 faces = StayMath.Turned(mast.Lean, outward);
-            return At(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * along + outward * (radius + 0.08f)),
+            return At(mast.Foot + StayMath.Turned(mast.Lean, Vector3.up * along + outward * away),
                 keepTurn ? LayoutEdits.Facing(faces, Angles) : LayoutEdits.Facing(faces));
         }
     }

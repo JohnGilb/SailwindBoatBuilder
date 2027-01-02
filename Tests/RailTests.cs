@@ -126,7 +126,7 @@ namespace ShipBuilder.Tests
             Assert.AreEqual(Line.Halyard, bare.Key.Line);
             Assert.IsNull(mast.Sails[0].Halyard);
             Assert.IsNotNull(mast.Sails[0].Middle);
-            WinchSpec back = RailEdits.BackToMast(layout, mast, Game.Mast(mast.Template), Make.Winch(), bare.Value.Position);
+            WinchSpec back = RailEdits.BackToMast(layout, mast, Game, Make.Winch(), bare.Value.Position);
             Near(new Vector3(0f, 3.1f, 2.23f), back.Position); // before the mast, as the rail was
             Assert.AreSame(mast, WinchSpots.MastUnder(layout, Game, back));
         }

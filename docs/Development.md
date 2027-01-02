@@ -17,6 +17,8 @@
 - `EditSession` is a Captain at work in a yard, with undo; `EditorWindow` shows it. `YardPatches` hold back Confirm and keep the
   mouse to our window. `ExpansionLook` carries what Shipyard Expansion lets one change on a sail.
 - `WinchSpots` finds where a winch goes when one points at the ship, and `CloserYardCamera` lets one get close enough to see it.
+- `WinchSeat` says how far from a mast's axis a winch sits: the timber's surface at that height and side (`MastTimber` measures it with a
+  collider, as the thickness in `MastInfo` is the mast's greatest, crow's nest and all), and how deep that winch is behind its origin.
 - `WinchHammer` moves winches outside the yard, with a hammer in hand. `MovedWinches` puts them there: on a rig of ours it changes
   the layout, on a stock rig it moves the game's own winch and saves that by ship.
 - `PulleySpots` finds where the pulley of a sheet goes, and takes it along with its mast. `Pulley` makes the block one sees, and hides the

@@ -240,10 +240,10 @@ namespace ShipBuilder
         public static bool IsForRails(IRigCatalog catalog, WinchSpec winch) => winch?.Mast != null && catalog.Mast(winch.Mast)?.Rail?.Has(winch) == true;
 
         /// <summary>The nearest free place round a mast for a winch that stood on its rail, as high up as it was. Null if there is none.</summary>
-        public static WinchSpec BackToMast(ShipLayout layout, MastSpec mast, MastInfo stock, WinchSpec model, Vector3 was)
+        public static WinchSpec BackToMast(ShipLayout layout, MastSpec mast, IRigCatalog catalog, WinchSpec model, Vector3 was)
         {
             Vector3 at = StayMath.OnMast(mast, was) * mast.Scale;
-            return Enumerable.Range(0, 8).Select(step => model.OnMast(mast, stock.Radius * mast.Scale, step * 45f, at.y)).OrderBy(w => (w.Position - was).magnitude)
+            return Enumerable.Range(0, 8).Select(step => WinchSeat.On(mast, catalog, model, step * 45f, at.y)).OrderBy(w => (w.Position - was).magnitude)
                 .FirstOrDefault(w => LayoutEdits.Winches(layout).All(o => (o.Position - w.Position).magnitude >= WinchPlacer.Room));
         }
 

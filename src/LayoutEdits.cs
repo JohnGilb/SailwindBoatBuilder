@@ -87,7 +87,7 @@ namespace ShipBuilder
         private static void PlaceOne(ShipLayout layout, MastSpec mast, IRigCatalog catalog, Vector3 foot, Vector3 lean, float turn, float scale, HashSet<object> moved)
         {
             MastInfo stock = catalog.Mast(mast.Template);
-            var before = new MastSpec { Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale, KeepFittings = mast.KeepFittings, Rail = mast.Rail };
+            var before = new MastSpec { Template = mast.Template, Foot = mast.Foot, Lean = mast.Lean, Turn = mast.Turn, Scale = mast.Scale, KeepFittings = mast.KeepFittings, Rail = mast.Rail };
             RailFrame rail = RailFrame.Of(before, stock), railNow = null;
             List<WinchSpec> fixedToIt = stock == null ? new List<WinchSpec>()
                 : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position))).Where(w => !moved.Contains(w)).ToList();
@@ -142,7 +142,9 @@ namespace ShipBuilder
                 // Out from the mast by the same gap, however thick it is now. Its model turns, but winches stay put on it.
                 Vector3 at = StayMath.OnMast(before, winch.Position) * before.Scale;
                 var side = new Vector3(at.x, 0f, at.z);
-                Vector3 outward = side.normalized * (side.magnitude + stock.Radius * (scale - before.Scale));
+                float around = Mathf.Atan2(side.x, side.z) * Mathf.Rad2Deg;
+                float thicker = WinchSeat.Timber(mast, catalog, around, at.y) - WinchSeat.Timber(before, catalog, around, at.y);
+                Vector3 outward = side.normalized * (side.magnitude + thicker);
                 winch.Position = foot + StayMath.Turned(lean, new Vector3(outward.x, at.y, outward.z));
                 Vector3 faces = StayMath.TurnedBack(before.Lean, StayMath.Turned(winch.Angles, Vector3.forward));
                 winch.Angles = Facing(StayMath.Turned(lean, faces), winch.Angles);

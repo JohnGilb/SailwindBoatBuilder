@@ -22,6 +22,13 @@ namespace ShipBuilder.Tests
             }
         }
 
+        /// <summary>How much thinner a mast is for every metre up.</summary>
+        public float Taper;
+
+        public float Timber(MastRef template, float degrees, float up) => (Mast(template)?.Radius ?? 0.1f) - Taper * up;
+
+        public float Depth(WinchSpec winch) => 0.08f;
+
         public virtual bool HasNest(MastRef template, IEnumerable<MastRef> all) => false;
 
         public virtual Joint JointOf(MastRef upper, MastRef lower = null) => null;

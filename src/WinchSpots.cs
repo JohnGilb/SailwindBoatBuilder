@@ -52,13 +52,16 @@ namespace ShipBuilder
                 MastInfo stock = catalog.Mast(mast.Template);
                 if (stock == null || !StayEnds.Along(mast, stock.Length * mast.Scale, from, way, out float up, out float ahead, out float beside))
                     continue;
-                float radius = stock.Radius * mast.Scale;
-                if (beside > radius + MastReach || ahead - radius > nearest)
+                if (beside > stock.Radius * mast.Scale * MastTimber.Swell + MastReach)
                     continue;
-                nearest = ahead - radius;
                 // The side of the mast that one sees there.
                 Vector3 axis = StayMath.Turned(mast.Lean, Vector3.up), off = from + way * ahead - (mast.Foot + axis * up);
                 Vector3 towards = -(way - axis * Vector3.Dot(way, axis)).normalized;
+                Vector3 facing = StayMath.TurnedBack(mast.Lean, towards);
+                float radius = WinchSeat.Timber(mast, catalog, Mathf.Atan2(facing.x, facing.z) * Mathf.Rad2Deg, up);
+                if (beside > radius + MastReach || ahead - radius > nearest)
+                    continue;
+                nearest = ahead - radius;
                 Vector3 side = StayMath.TurnedBack(mast.Lean, off + towards * Mathf.Sqrt(Mathf.Max(0f, radius * radius - beside * beside)));
                 float around = Mathf.Atan2(side.x, side.z) * Mathf.Rad2Deg;
                 if (snap)
@@ -69,7 +72,7 @@ namespace ShipBuilder
                     if (heights.Length > 0)
                         up = heights[0];
                 }
-                picked = model.OnMast(mast, radius, around, up, true);
+                picked = WinchSeat.On(mast, catalog, model, around, up, 0f, true);
             }
             foreach (MastSpec mast in layout.Masts)
             {

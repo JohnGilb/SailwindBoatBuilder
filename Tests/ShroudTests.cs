@@ -18,6 +18,8 @@ namespace ShipBuilder.Tests
             public bool InTheGame = true;
             private readonly Catalog game = new Catalog();
             public SailInfo Sail(int prefab) => game.Sail(prefab);
+            public float Timber(MastRef template, float degrees, float up) => game.Timber(template, degrees, up);
+            public float Depth(WinchSpec winch) => game.Depth(winch);
 
             public MastInfo Mast(MastRef template)
             {

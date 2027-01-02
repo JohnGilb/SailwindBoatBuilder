@@ -947,7 +947,7 @@ namespace ShipBuilder
         public void SetRail(MastSpec mast, RailSpec rail)
         {
             foreach (KeyValuePair<Need, WinchSpec> bare in RailEdits.Set(Work, mast, Catalog, rail))
-                bare.Key.Sail.SetWinch(bare.Key.Line, RailEdits.BackToMast(Work, mast, Catalog.Mast(mast.Template), Model(bare.Key.Line) ?? bare.Value, bare.Value.Position));
+                bare.Key.Sail.SetWinch(bare.Key.Line, RailEdits.BackToMast(Work, mast, Catalog, Model(bare.Key.Line) ?? bare.Value, bare.Value.Position));
             Touch();
         }
 
@@ -974,6 +974,21 @@ namespace ShipBuilder
         {
             need.Sail.SheetPoint = pulley;
             Touch();
+        }
+
+        /// <summary>
+        /// How far out a winch is from where it would go if one clicked there. Null if there is nothing behind it.
+        /// </summary>
+        public float? OffOf(WinchSpec winch)
+        {
+            const float before = 0.3f, behind = 0.5f;
+            if (WinchSpots.MastUnder(Work, Catalog, winch) is MastSpec mast)
+                return WinchSeat.Off(mast, Catalog, winch);
+            Vector3 outward = StayMath.Turned(winch.Angles, Vector3.forward);
+            if (!(Hull.Hit(winch.Position + outward * before, -outward) is Vector3 on))
+                return null;
+            float off = Vector3.Dot(winch.Position - on, outward);
+            return off < behind ? off - WinchSpots.Gap : (float?)null;
         }
 
         public void Put(Need need, WinchSpec winch)
