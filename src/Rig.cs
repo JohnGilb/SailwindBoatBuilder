@@ -193,6 +193,7 @@ namespace ShipBuilder
             rig.HideStock();
             rig.StandFittings(layout);
             rig.AddHelms();
+            rig.TakeTillerOff();
             int slots = layout.Spars().Select(m => m.Slot + 1).DefaultIfEmpty(0).Max();
             if (ship.masts.Length < slots)
                 Array.Resize(ref ship.masts, slots); // a mod that made the list longer is gone
@@ -259,6 +260,22 @@ namespace ShipBuilder
                 {
                     Debug.LogError($"[Ship Builder] {refs.name}: {spec.Name} left out: {e}");
                 }
+        }
+
+        /// <summary>
+        /// Switched off and not just out of sight, as other mods steer by the first helm that is on, and Virtual Crew's pilot stands
+        /// at it. But never without another one that is really there.
+        /// </summary>
+        private void TakeTillerOff()
+        {
+            if (!Layout.IsTillerOff || helms.Count == 0)
+                return;
+            // Also those that are switched off: she is that as a whole while a save loads, if she is far away.
+            foreach (GameObject part in DeckFitting.Tillers(refs, true).SelectMany(t => DeckFitting.AllOf(refs, t)).Where(p => p.activeSelf).ToList())
+            {
+                hidden.Add(part);
+                part.SetActive(false);
+            }
         }
 
         internal void StandHelms(ShipLayout layout)

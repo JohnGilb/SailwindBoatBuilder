@@ -820,10 +820,38 @@ namespace ShipBuilder
                 Place(fitting, deck, FittingEdits.Turn(Work, fitting));
         }
 
-        /// <summary>Another helm like this one of hers.</summary>
+        private List<FittingInfo> lent;
+
+        /// <summary>Helms of other ships she could have one like, as she may have none of her own to copy. None if she has no rudder.</summary>
+        public List<FittingInfo> HelmsToLend() => lent ?? (lent = AddedHelm.RudderOn(Ship) ? DeckFitting.ToLend() : new List<FittingInfo>());
+
+        /// <summary>She has one, on her or taken off by us. It may be a wheel whose stand we can't tell.</summary>
+        public bool HasTiller => DeckFitting.Tillers(Ship, Work.IsTillerOff).Count > 0;
+
+        /// <summary>The room her tiller takes as it swings, in her frame. Null if she has none.</summary>
+        private Bounds? Tiller()
+        {
+            GPButtonSteeringWheel tiller = Work.NoTiller ? null : DeckFitting.Tillers(Ship).FirstOrDefault();
+            MeshFilter shape = tiller ? tiller.GetComponent<MeshFilter>() : null;
+            if (!shape || !shape.sharedMesh)
+                return null;
+            Bounds mesh = shape.sharedMesh.bounds;
+            var room = new Bounds(Ship.transform.InverseTransformPoint(tiller.transform.position), Vector3.zero);
+            float most = tiller.attachedRudder.limits.max * tiller.gearRatio;
+            foreach (float angle in new[] { -most, 0f, most })
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var side = new Vector3((corner & 1) * 2 - 1, (corner & 2) - 1, (corner & 4) / 2 - 1);
+                    Vector3 at = Vector3.Scale(tiller.transform.localScale, mesh.center + Vector3.Scale(mesh.extents, side));
+                    room.Encapsulate(Ship.transform.InverseTransformPoint(tiller.transform.parent.TransformPoint(tiller.transform.localPosition + Quaternion.Euler(angle, 0f, 0f) * at)));
+                }
+            return room;
+        }
+
+        /// <summary>Another helm like this one, hers or lent.</summary>
         public HelmSpec AddHelm(FittingInfo model)
         {
-            HelmSpec helm = HelmEdits.Add(Work, model, Hull, Catalog);
+            HelmSpec helm = HelmEdits.Add(Work, model, Hull, Catalog, model.From == 0 ? null : Tiller());
             Touch();
             return helm;
         }

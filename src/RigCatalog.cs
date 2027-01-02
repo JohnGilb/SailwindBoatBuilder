@@ -135,6 +135,9 @@ namespace ShipBuilder
         public Vector3 Hub;
         /// <summary>The name of a helm's wheel.</summary>
         public string Wheel;
+        /// <summary>Of a helm to copy: the scene index of the other ship it is on, and what that is called. 0: this ship's own.</summary>
+        public int From;
+        public string FromName;
         /// <summary>A HelmSpec, and not her own.</summary>
         public bool Added;
 

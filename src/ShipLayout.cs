@@ -32,6 +32,11 @@ namespace ShipBuilder
         /// <summary>Helms she didn't come with.</summary>
         public List<HelmSpec> Helms = new List<HelmSpec>();
 
+        /// <summary>Her tiller is off. Only asked for: it stays while there is no added helm to steer her with.</summary>
+        public bool NoTiller;
+
+        public bool IsTillerOff => NoTiller && Helms.Count > 0;
+
         /// <summary>Everything that carries sails.</summary>
         public IEnumerable<SparSpec> Spars() => Masts.Cast<SparSpec>().Concat(Stays.Cast<SparSpec>()).Concat(Bowsprits.Cast<SparSpec>());
 
@@ -107,7 +112,7 @@ namespace ShipBuilder
         /// </summary>
         public string Outline() => string.Join("\n", Spars().Select(m => $"{m.Slot} {m.Name} {m.Template?.Name}: " + string.Join(", ",
             m.Sails.Select(s => $"{s.Prefab} " + (s.Halyard != null ? "H" : "-") + (s.Middle != null ? "M" : "-") + (s.Port != null ? "P" : "-") + (s.Starboard != null ? "S" : "-")).ToArray()))
-            .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).Concat(Helms.Select(h => h.Name + " " + h.What)).ToArray());
+            .Concat((Fittings ?? new List<FittingSpec>()).Select(f => "moved " + f.What)).Concat(Helms.Select(h => h.Name + " " + h.What + (h.From == 0 ? "" : " of " + h.From))).Concat(IsTillerOff ? new[] { "no tiller" } : new string[0]).ToArray());
     }
 
     /// <summary>A helm, pump, set of cargo racks or cover of the ship's own that was moved.</summary>
@@ -122,12 +127,14 @@ namespace ShipBuilder
     }
 
     /// <summary>
-    /// A helm added to the ship, a copy of one of her own. What and Home are those of the one it is made from.
+    /// A helm added to the ship, a copy of one of her own, or of another ship's if she has a tiller. What and Home are those of the one it is made from.
     /// </summary>
     public class HelmSpec : FittingSpec
     {
         /// <summary>Unique among the helms that were added.</summary>
         public string Name;
+        /// <summary>The scene index of the ship whose helm it is made from. 0: her own.</summary>
+        public int From;
         /// <summary>Which wheel, as a ship may come with a choice of them for one stand.</summary>
         public string Wheel;
         /// <summary>Of the one it is made from, as that came: the middle of the wheel, and the corners of the box round it all.</summary>

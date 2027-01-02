@@ -48,6 +48,62 @@ namespace ShipBuilder.Tests
             Assert.IsEmpty(ShipLayout.FromJson("{\"Version\":2}").Helms); // from before there were any
         }
 
+        /// <summary>On a ship whose deck is at 2 m, 7 m forward.</summary>
+        private static FittingInfo Lent => new FittingInfo
+        {
+            Key = "steering_wheel", From = 40, Wheel = "steering_wheel", Hub = new Vector3(0f, 3.1f, 7f), Home = new Vector3(0f, 2f, 7f),
+            Box = new Bounds(new Vector3(0f, 2.8f, 7f), new Vector3(1f, 1.6f, 0.5f))
+        };
+
+        [Test]
+        public void AnotherShipsStandsByTheTillerAndClearOfIt()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            var tiller = new Bounds(new Vector3(0f, 1.8f, -3.5f), new Vector3(1.5f, 0.3f, 2f));
+            HelmSpec helm = HelmEdits.Add(layout, Lent, Deck, new Catalog(), tiller);
+            Assert.AreEqual((40, 1f, 0f), (helm.From, helm.At.y, helm.Turn));
+            Vector3 low = helm.Point(helm.Low), high = helm.Point(helm.High);
+            Assert.IsTrue(low.z > tiller.max.z || high.z < tiller.min.z || low.x > tiller.max.x || high.x < tiller.min.x);
+            Assert.Less((helm.At - tiller.center).magnitude, 3f);
+            Assert.IsEmpty(Wrong(layout, helm).Where(p => p.Error).Select(p => p.ToString()));
+        }
+
+        [Test]
+        public void ATillerOverTheSternIsNoHindrance()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            HelmSpec helm = HelmEdits.Add(layout, Lent, Deck, new Catalog(), new Bounds(new Vector3(0f, 5.2f, -11f), new Vector3(0.2f, 0.2f, 1f)));
+            Assert.IsNotEmpty(Deck.Floors(helm.At.x, helm.At.z));
+            Assert.IsEmpty(Wrong(layout, helm).Where(p => p.Error).Select(p => p.ToString()));
+        }
+
+        [Test]
+        public void WhoseItIsSurvivesBeingSaved()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            HelmEdits.Add(layout, Lent, Deck, new Catalog());
+            Added(layout);
+            ShipLayout back = ShipLayout.FromJson(layout.ToJson());
+            CollectionAssert.AreEqual(new[] { 40, 0 }, back.Helms.Select(h => h.From));
+            Assert.AreEqual(layout.Outline(), back.Outline());
+            Assert.AreEqual(0, ShipLayout.FromJson(layout.ToJson().Replace("\"From\":40,", "")).Helms[0].From); // from before there were any
+        }
+
+        [Test]
+        public void HerTillerIsOnlyOffWhileThereIsAnotherHelm()
+        {
+            ShipLayout came = Make.Layout(Make.Mast("m", 0f));
+            Assert.IsFalse(came.NoTiller);
+            HelmEdits.Add(came, Lent, Deck, new Catalog());
+            ShipLayout now = ShipLayout.FromJson(came.ToJson());
+            now.NoTiller = true;
+            Assert.IsTrue(ShipLayout.FromJson(now.ToJson()).IsTillerOff);
+            Assert.AreNotEqual(came.Outline(), now.Outline());
+            Assert.AreEqual(150f, Bill.For(came, now, new Catalog(), 100f, 150f).Sum(i => i.Price), 0.1f);
+            now.Helms.Clear();
+            Assert.IsFalse(now.IsTillerOff);
+        }
+
         [Test]
         public void PointsGoThereAndBack()
         {

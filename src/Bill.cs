@@ -101,6 +101,8 @@ namespace ShipBuilder
                 else if ((old.At - helm.At).magnitude > 0.01f || Mathf.Abs(old.Turn - helm.Turn) > 0.1f || Vector3.Distance(old.Lean, helm.Lean) > 0.1f)
                     Add("move helm", moving);
             }
+            if (came.IsTillerOff != now.IsTillerOff)
+                Add(now.IsTillerOff ? "take off tiller" : "put tiller back", moving);
             return bill;
 
             void Sails()

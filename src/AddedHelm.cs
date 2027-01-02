@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ShipBuilder
 {
     /// <summary>
-    /// A helm we put on a ship: a copy of one of her own, wheel and stand, at any place, angle and size. It turns the same rudder.
+    /// A helm we put on a ship: a copy of one of her own or of another ship's, wheel and stand, at any place, angle and size. It turns the same rudder.
     /// </summary>
     internal class HelmBuilder
     {
@@ -33,12 +33,13 @@ namespace ShipBuilder
             return made.transform;
         }
 
-        /// <returns>Null if she no longer has the helm that this one is made from.</returns>
+        /// <returns>Null if the helm that this one is made from is gone, or she has no rudder.</returns>
         public static HelmBuilder Build(BoatRefs ship, HelmSpec spec)
         {
-            DeckFitting model = DeckFitting.Of(ship).FirstOrDefault(f => !f.IsPump && f.Key == spec.What);
+            DeckFitting model = DeckFitting.ModelOf(ship, spec);
             GPButtonSteeringWheel wheel = model?.WheelNamed(spec.Wheel);
-            if (!wheel)
+            HingeJoint rudder = spec.From == 0 ? (wheel ? wheel.attachedRudder : null) : AddedHelm.RudderOn(ship);
+            if (!wheel || !rudder)
                 return null;
             var helm = new HelmBuilder(ship, spec.Name);
             var shapes = new HashSet<string>(wheel.GetComponentsInChildren<MeshFilter>(true).Where(m => m.sharedMesh).Select(m => m.sharedMesh.name));
@@ -49,7 +50,7 @@ namespace ShipBuilder
                 made.gameObject.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
                 shapes.Add(part.sharedMesh.name);
             }
-            helm.AddWheel(model, wheel, spec.Home);
+            helm.AddWheel(model, wheel, rudder, spec);
             foreach (MeshCollider part in model.SolidShapes().Where(c => shapes.Contains(c.sharedMesh.name)))
             {
                 model.HomeOfTwin(part.transform, out Vector3 at, out Quaternion facing);
@@ -80,27 +81,30 @@ namespace ShipBuilder
             return made;
         }
 
-        private void AddWheel(DeckFitting model, GPButtonSteeringWheel wheel, Vector3 home)
+        private void AddWheel(DeckFitting model, GPButtonSteeringWheel wheel, HingeJoint rudder, HelmSpec spec)
         {
             // A wheel sets its own local angles, so what it is in carries the way it faces.
             model.HomeOfPart(wheel.transform, out Vector3 at, out _);
             model.HomeOfPart(wheel.transform.parent, out _, out Quaternion facing);
-            Transform axle = Child("axle", seen, at - home, facing, Vector3.one, wheel.gameObject.layer);
+            Transform axle = Child("axle", seen, at - spec.Home, facing, Vector3.one, wheel.gameObject.layer);
             GPButtonSteeringWheel made = Object.Instantiate(wheel, axle);
             made.name = "added " + wheel.name;
             made.transform.localPosition = Vector3.zero;
             made.transform.localRotation = Quaternion.identity;
             made.transform.localScale = wheel.transform.lossyScale;
             // The copy makes its own of all that a wheel adds to itself when it wakes up.
-            foreach (Component extra in made.GetComponentsInChildren<Component>(true).Where(c => c is TouchRotateHandle || c is GoPointerMovement || c is AddedHelm
+            foreach (Component extra in made.GetComponentsInChildren<Component>(true).Where(c => c is TouchRotateHandle || c is GoPointerMovement || c is AddedHelm || c is BoatPartOption
+                || spec.From != 0 && IsOfAMod(c) // it would go on about the other ship
                 || c.name == Outlines.MarkName || c.GetType().Name == "Outline").ToList())
                 if (extra)
                     Object.DestroyImmediate(extra is TouchRotateHandle || extra.name == Outlines.MarkName ? (Object)extra.gameObject : extra);
-            made.attachedRudder = wheel.attachedRudder;
+            made.attachedRudder = rudder;
             made.enabled = true;
             made.gameObject.SetActive(true);
             made.gameObject.AddComponent<AddedHelm>().Ship = ship;
         }
+
+        private static bool IsOfAMod(Component c) => c.GetType().Assembly != typeof(GPButtonSteeringWheel).Assembly && !c.GetType().Assembly.GetName().Name.StartsWith("UnityEngine");
 
         public void Stand(HelmSpec spec)
         {
@@ -174,17 +178,23 @@ namespace ShipBuilder
                     Locked(wheel) = false;
         }
 
+        /// <summary>The rudder that is on her, or else one that could be.</summary>
+        internal static HingeJoint RudderOn(BoatRefs ship)
+        {
+            Rudder rudder = ship.GetComponentsInChildren<Rudder>().FirstOrDefault() ?? ship.GetComponentsInChildren<Rudder>(true).FirstOrDefault();
+            return rudder ? rudder.GetComponent<HingeJoint>() : null;
+        }
+
         /// <summary>On some ships the rudder is a part one orders, and the one it was made for may be off her.</summary>
         private void FollowRudder()
         {
             if (own.attachedRudder && own.attachedRudder.gameObject.activeInHierarchy)
                 return;
-            Rudder rudder = Ship.GetComponentsInChildren<Rudder>().FirstOrDefault();
-            HingeJoint hinge = rudder ? rudder.GetComponent<HingeJoint>() : null;
+            HingeJoint hinge = RudderOn(Ship);
             if (!hinge)
                 return;
             own.attachedRudder = hinge;
-            RudderOf(own) = rudder;
+            RudderOf(own) = hinge.GetComponent<Rudder>();
             Limit(own) = hinge.limits.max * own.gearRatio;
         }
     }

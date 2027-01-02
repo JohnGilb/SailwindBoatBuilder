@@ -1672,13 +1672,24 @@ namespace ShipBuilder
             if (toOrder.Count > 0)
                 GUILayout.Label($"She can also have: {string.Join(", ", toOrder.ToArray()).ToLower()}. Order that on the yard's own page of parts, then place it here.", wrapped);
             List<FittingInfo> own = fittings.Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
-            foreach (FittingInfo model in own)
-                if (GUILayout.Button(own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model)))
+            if (own.Count == 0 && Session.HelmsToLend().Count > 0)
+                GUILayout.Label("She has no wheel of her own to copy, but can have one like another ship's. A tiller stays until you hide it, and both turn the rudder.", wrapped);
+            foreach (FittingInfo model in own.Count > 0 ? own : Session.HelmsToLend())
+                if (GUILayout.Button(model.From != 0 ? $"Add a helm like the {model.FromName}'s" : own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model)))
                 {
                     fittingKey = Session.AddHelm(model).Name;
                     fittings = Session.Fittings();
                     return;
                 }
+            if (Session.Work.Helms.Count > 0 && Session.HasTiller)
+            {
+                bool off = GUILayout.Toggle(Session.Work.NoTiller, " Hide her tiller (or other old helm)");
+                if (off != Session.Work.NoTiller)
+                {
+                    Session.Work.NoTiller = off;
+                    Session.Touch();
+                }
+            }
             FittingInfo fitting = fittings.FirstOrDefault(f => f.Key == fittingKey);
             if (fitting == null)
                 return;

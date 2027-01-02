@@ -284,7 +284,89 @@ namespace ShipBuilder
             return found.Where(t => !found.Any(o => o != t && t.IsChildOf(o))).ToList();
         }
 
+        // ---- Tillers ----
+
+        /// <summary>
+        /// Her tiller, or any other helm of hers that isn't one of these, as there is no telling its stand. One that is itself a
+        /// part to order isn't listed: the yard takes that off.
+        /// </summary>
+        /// <param name="off">Also those that are switched off.</param>
+        internal static List<GPButtonSteeringWheel> Tillers(BoatRefs ship, bool off = false)
+        {
+            List<DeckFitting> helms = Of(ship).Where(f => f.kind == Helm).ToList();
+            return ship.GetComponentsInChildren<GPButtonSteeringWheel>(off).Where(w => w.attachedRudder && !w.GetComponent<AddedHelm>() && !w.GetComponent<BoatPartOption>()
+                && !helms.Any(f => f.Parts.Any(p => p && w.transform.IsChildOf(p)))).ToList();
+        }
+
+        /// <summary>It and its shape in the copy that people walk on, if it has one.</summary>
+        internal static IEnumerable<GameObject> AllOf(BoatRefs ship, GPButtonSteeringWheel tiller) =>
+            new[] { tiller.transform }.Concat(Twins(ship, new[] { tiller.transform })).Select(t => t.gameObject);
+
         // ---- To copy it ----
+
+        /// <summary>Ships whose helm is a wheel on a post of its own, which looks right on any deck.</summary>
+        private static readonly int[] Lenders = { 40, 10, 90, 30, 50 };
+
+        /// <summary>Helms of other ships, for one that has none to copy: a tiller is part of her rudder.</summary>
+        public static List<FittingInfo> ToLend()
+        {
+            var all = new List<FittingInfo>();
+            foreach (int lender in Lenders)
+            {
+                BoatRefs ship = Lender(lender);
+                DeckFitting helm = HelmsToLend(ship).FirstOrDefault();
+                GPButtonSteeringWheel wheel = helm?.WheelNamed(null);
+                if (!wheel)
+                    continue;
+                // She is far away and switched off, so there is no asking what it stands on. But it is a post, and has a foot.
+                Bounds box = helm.BoxAtHome(helm.StandShapes());
+                float foot = box.min.y;
+                box.Encapsulate(helm.BoxAtHome(wheel.GetComponentsInChildren<MeshFilter>(true).Where(m => m.sharedMesh && m.name != Outlines.MarkName)));
+                all.Add(new FittingInfo
+                {
+                    Key = helm.Key, Name = Helm, From = lender, FromName = MastTemplate.NameOf(ship).Replace('_', ' '), Wheel = wheel.name,
+                    Hub = helm.Hub, Home = new Vector3(helm.Hub.x, foot, helm.Hub.z), Box = box
+                });
+            }
+            return all;
+        }
+
+        /// <summary>The helm that this one is made from, or null.</summary>
+        internal static DeckFitting ModelOf(BoatRefs ship, HelmSpec spec) =>
+            (spec.From == 0 ? Of(ship) : HelmsToLend(Lender(spec.From))).FirstOrDefault(f => f.kind == Helm && f.Key == spec.What);
+
+        private static BoatRefs Lender(int ship)
+        {
+            SaveableObject there = MastRef.Registered(ship);
+            return there ? there.GetComponent<BoatRefs>() : null;
+        }
+
+        /// <summary>
+        /// Once she has been looked at for herself, that counts, as her helm may have been moved since. But this isn't kept: while a
+        /// save loads, other mods may not be done with her.
+        /// </summary>
+        private static List<DeckFitting> HelmsToLend(BoatRefs ship)
+        {
+            if (!ship || !ship.boatModel || !Rig.CanHave(ship))
+                return new List<DeckFitting>();
+            return (Found.TryGetValue(ship, out List<DeckFitting> found) ? found : Search(ship)).Where(f => f.kind == Helm).ToList();
+        }
+
+        private Bounds BoxAtHome(IEnumerable<MeshFilter> shapes)
+        {
+            Bounds? box = null;
+            foreach (MeshFilter mesh in shapes)
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    Bounds shape = mesh.sharedMesh.bounds;
+                    var side = new Vector3((corner & 1) * 2 - 1, (corner & 2) - 1, (corner & 4) / 2 - 1);
+                    ToHome(mesh.transform.TransformPoint(shape.center + Vector3.Scale(shape.extents, side)), Quaternion.identity, out Vector3 at, out _);
+                    Bounds sum = box ?? new Bounds(at, Vector3.zero);
+                    sum.Encapsulate(at);
+                    box = sum;
+                }
+            return box ?? new Bounds(hub, Vector3.zero);
+        }
 
         /// <summary>The wheel of this name, or else the one that is on her. A ship may come with a choice of them.</summary>
         public GPButtonSteeringWheel WheelNamed(string name)
