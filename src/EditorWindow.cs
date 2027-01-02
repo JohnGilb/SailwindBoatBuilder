@@ -75,6 +75,7 @@ namespace ShipBuilder
         {
             ClearOutlines();
             ghost.Clear();
+            YardSailText.Show(null);
         }
 
         private void ClearOutlines()
@@ -103,6 +104,7 @@ namespace ShipBuilder
             {
                 ClearOutlines();
                 ghost.Clear();
+                YardSailText.Show(null);
             }
             if (!boat)
             {
@@ -129,6 +131,7 @@ namespace ShipBuilder
             {
                 ClearOutlines();
                 ghost.Clear();
+                YardSailText.Show(null);
                 return;
             }
             if (tab != Tab.Winches)
@@ -149,6 +152,9 @@ namespace ShipBuilder
             if (command && Input.GetKeyDown(KeyCode.Y))
                 Session.Redo();
             object pick = Picked();
+            Sail hung = tab == Tab.Sails && pick is SailSpec selected ? Session.SailOf(selected) : null;
+            if (hung || !Session.Changing) // else she is being rebuilt, and it will be back
+                YardSailText.Show(hung);
             bool again = Time.unscaledTime > nextErrors || seen != Session.Generation;
             if (again || !ReferenceEquals(pick, shownPick))
             {

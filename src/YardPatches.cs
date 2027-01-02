@@ -158,6 +158,55 @@ namespace ShipBuilder
         }
     }
 
+    /// <summary>
+    /// The yard's text about the selected sail (its area and how far it can swing, and its weight with NANDTweaks) for the one
+    /// selected in our window. The yard takes it for its own only while it writes: its keys and buttons would change the sail
+    /// without our layout knowing.
+    /// </summary>
+    [HarmonyPatch(typeof(ShipyardUI), nameof(ShipyardUI.UpdateDescriptionText))]
+    internal static class YardSailText
+    {
+        private static readonly AccessTools.FieldRef<ShipyardSailInstaller, Sail> Selected = AccessTools.FieldRefAccess<ShipyardSailInstaller, Sail>("selectedSail");
+
+        private static Sail shown;
+        private static float next;
+
+        /// <summary>Null for none. Call it all the time: the swing is measured some time after a change.</summary>
+        internal static void Show(Sail sail)
+        {
+            if (ReferenceEquals(sail, shown) && (!sail || Time.unscaledTime < next))
+                return;
+            shown = sail;
+            next = Time.unscaledTime + 0.5f;
+            if (GameState.currentShipyard && ShipyardUI.instance)
+                ShipyardUI.instance.UpdateDescriptionText();
+        }
+
+        internal class Swapped
+        {
+            public ShipyardSailInstaller Yard;
+            public Sail Own;
+        }
+
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(out Swapped __state)
+        {
+            __state = null;
+            ShipyardSailInstaller yard = shown && GameState.currentShipyard ? GameState.currentShipyard.sailInstaller : null;
+            if (!yard)
+                return;
+            __state = new Swapped { Yard = yard, Own = Selected(yard) };
+            Selected(yard) = shown;
+        }
+
+        /// <summary>After what other mods add to the text.</summary>
+        private static void Finalizer(Swapped __state)
+        {
+            if (__state != null)
+                Selected(__state.Yard) = __state.Own;
+        }
+    }
+
     // The mouse belongs to our window while it is on it.
 
     [HarmonyPatch(typeof(MouseButtonPointer), "DoRaycast")]

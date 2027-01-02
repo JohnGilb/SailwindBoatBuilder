@@ -42,12 +42,39 @@ namespace ShipBuilder
             lit.lineColor1 = Strong;
         }
 
+        /// <summary>Those with something to show, and the effect that draws both sides for them.</summary>
+        private static readonly HashSet<Outlines> shown = new HashSet<Outlines>();
+        private static OutlineEffect twoSided;
+
+        /// <summary>The effect leaves out what faces away, and a sail is a sheet with one front: from behind it had no outline.</summary>
+        private void BothSides(bool on)
+        {
+            if (on)
+                shown.Add(this);
+            else
+                shown.Remove(this);
+            if (shown.Count > 0 == twoSided)
+                return;
+            if (twoSided)
+            {
+                twoSided.backfaceCulling = true;
+                twoSided = null;
+                return;
+            }
+            OutlineEffect effect = Camera.main ? Camera.main.GetComponent<OutlineEffect>() : null;
+            if (!effect || !effect.backfaceCulling)
+                return;
+            twoSided = effect;
+            effect.backfaceCulling = false;
+        }
+
         private readonly Dictionary<Object, GameObject> marks = new Dictionary<Object, GameObject>();
 
         /// <param name="parts">Renderers, and objects of the copy of the ship that people walk on.</param>
         public void Show(BoatRefs ship, ICollection<Object> parts)
         {
             Light(parts.Count > 0);
+            BothSides(parts.Count > 0);
             // A mark goes with the part it is on.
             foreach (Object gone in marks.Where(m => !m.Value || !parts.Contains(m.Key)).Select(m => m.Key).ToList())
             {
@@ -66,6 +93,7 @@ namespace ShipBuilder
         public void Clear()
         {
             Light(false);
+            BothSides(false);
             foreach (GameObject mark in marks.Values.Where(m => m))
                 Object.Destroy(mark);
             marks.Clear();
@@ -97,7 +125,8 @@ namespace ShipBuilder
         /// <summary>A thing on the walked copy has no looks of its own, so its shape is drawn where it is on the ship.</summary>
         private GameObject Shape(BoatRefs ship, GameObject part)
         {
-            Transform copy = part.GetComponentsInParent<Transform>(true).Last(t => t.parent != null || t == part.transform);
+            // The copy has the frame of the ship's model, which on the Starling is turned against the ship. A mast is in both.
+            Mast mast = Rig.Reference(ship);
             Collider shape = part.GetComponent<Collider>();
             GameObject mark = null;
             if (shape is MeshCollider mesh && mesh.sharedMesh)
@@ -116,8 +145,9 @@ namespace ShipBuilder
 
             void Put(Vector3 center, Vector3 size)
             {
-                mark.transform.localPosition = copy.InverseTransformPoint(part.transform.TransformPoint(center));
-                mark.transform.localRotation = Quaternion.Inverse(copy.rotation) * part.transform.rotation;
+                mark.transform.SetPositionAndRotation(
+                    mast.transform.TransformPoint(mast.walkColMast.InverseTransformPoint(part.transform.TransformPoint(center))),
+                    mast.transform.rotation * Quaternion.Inverse(mast.walkColMast.rotation) * part.transform.rotation);
                 mark.transform.localScale = Vector3.Scale(part.transform.lossyScale, size);
             }
         }

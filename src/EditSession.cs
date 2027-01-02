@@ -693,6 +693,13 @@ namespace ShipBuilder
             return mast ? Rig.ModelOf(mast) : null;
         }
 
+        /// <summary>The sail on the ship. Null while she is being rebuilt.</summary>
+        public Sail SailOf(SailSpec sail)
+        {
+            GameObject hung = Hung(sail).Key;
+            return hung ? hung.GetComponent<Sail>() : null;
+        }
+
         private KeyValuePair<GameObject, BuiltMast.Lines> Hung(SailSpec sail)
         {
             SparSpec spec = Work.Spars().FirstOrDefault(s => s.Sails.Contains(sail));
