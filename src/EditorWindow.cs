@@ -1677,8 +1677,12 @@ namespace ShipBuilder
             List<FittingInfo> own = fittings.Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
             if (own.Count == 0 && Session.HelmsToLend().Count > 0)
                 GUILayout.Label("She has no wheel of her own to copy, but can have one like another ship's. A tiller stays until you hide it, and both turn the rudder.", wrapped);
-            foreach (FittingInfo model in own.Count > 0 ? own : Session.HelmsToLend())
-                if (GUILayout.Button(model.From != 0 ? $"Add a helm like the {model.FromName}'s" : own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model)))
+            List<FittingInfo> models = own.Count > 0 ? own : Session.HelmsToLend();
+            if (models.Any(m => m.Gear > 0f))
+                GUILayout.Label("7:1 means that the wheel turns 7° for each degree of rudder. The more it has to turn, the finer and slower she steers.", wrapped);
+            foreach (FittingInfo model in models)
+                if (GUILayout.Button((model.From != 0 ? $"Add a helm like the {model.FromName}'s{(model.FromWhich > 0 ? ", no. " + model.FromWhich : "")}" : own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model))
+                    + (model.Gear > 0f ? $" ({model.Gearing})" : "")))
                 {
                     fittingKey = Session.AddHelm(model).Name;
                     fittings = Session.Fittings();
@@ -1731,6 +1735,8 @@ namespace ShipBuilder
 
         private void HelmFields(FittingInfo fitting, HelmSpec helm)
         {
+            if (Session.ModelOf(helm) is FittingInfo model && model.Gear > 0f)
+                GUILayout.Label($"This helm's gearing is {model.Gearing}, at any size.", wrapped);
             float back = -helm.Lean.x, right = -helm.Lean.z, size = helm.Scale * 100f;
             if (Number("Tilt aft", ref back, -HelmEdits.MostLean, HelmEdits.MostLean, 5f, "°") | Number("Tilt to starboard", ref right, -HelmEdits.MostLean, HelmEdits.MostLean, 5f, "°"))
             {

@@ -59,6 +59,14 @@ namespace ShipBuilder
                 col.sharedMaterial = part.sharedMaterial;
                 col.sharedMesh = part.sharedMesh;
             }
+            if (helm.Solid.childCount == 0) // on some mods' ships one walks through it, or its shape there can't be told
+                foreach (MeshFilter part in model.StandShapes())
+                {
+                    model.HomeOfPart(part.transform, out Vector3 at, out Quaternion facing);
+                    var col = Child(part.name, helm.Solid, at - spec.Home, facing, part.transform.lossyScale, helm.Solid.gameObject.layer).gameObject.AddComponent<BoxCollider>();
+                    col.center = part.sharedMesh.bounds.center;
+                    col.size = part.sharedMesh.bounds.size;
+                }
             helm.Stand(spec);
             helm.seen.gameObject.SetActive(true);
             helm.Solid.gameObject.SetActive(true);

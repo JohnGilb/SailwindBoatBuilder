@@ -825,6 +825,9 @@ namespace ShipBuilder
         /// <summary>Helms of other ships she could have one like, as she may have none of her own to copy. None if she has no rudder.</summary>
         public List<FittingInfo> HelmsToLend() => lent ?? (lent = AddedHelm.RudderOn(Ship) ? DeckFitting.ToLend() : new List<FittingInfo>());
 
+        /// <summary>What this helm was made from, hers or lent, or null.</summary>
+        public FittingInfo ModelOf(HelmSpec helm) => (helm.From == 0 ? Fittings() : HelmsToLend()).FirstOrDefault(f => !f.Added && f.From == helm.From && f.Key == helm.What);
+
         /// <summary>She has one, on her or taken off by us. It may be a wheel whose stand we can't tell.</summary>
         public bool HasTiller => DeckFitting.Tillers(Ship, Work.IsTillerOff).Count > 0;
 

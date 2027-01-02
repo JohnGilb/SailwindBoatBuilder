@@ -41,7 +41,8 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
 - **Crow's nests** on any mast, at the height and size you like. Click one from the rungs to climb in, and from inside to get down.
 - **Deck:** move the ship's own helm and bilge pumps, or add more helms like hers: anywhere someone can get at them, turned, tilted
   and at 40 to 200% of the size. All of them turn the same rudder, and the one you take hold of has it. A ship with a
-  tiller has no wheel to copy, so she can have one like another ship's. Then you can hide the
+  tiller has no wheel to copy, so she can have one like another ship's, mods' ships too. The button shows its gearing: at 7:1 the
+  wheel turns 7° for each degree of rudder, which is finer and slower than 3:1. Then you can hide the
   tiller, or keep it and steer with either.
   The brig's cargo racks and the medium junk's canvas cover can be moved too. The racks move as one,
   and cargo on them stays where it is, so take it off first. A cover keeps its height while you drag it.

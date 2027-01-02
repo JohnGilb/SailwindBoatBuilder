@@ -138,8 +138,13 @@ namespace ShipBuilder
         /// <summary>Of a helm to copy: the scene index of the other ship it is on, and what that is called. 0: this ship's own.</summary>
         public int From;
         public string FromName;
+        /// <summary>If that ship has several that look different: 2 for the second. Else 0.</summary>
+        public int FromWhich;
         /// <summary>A HelmSpec, and not her own.</summary>
         public bool Added;
+        /// <summary>Degrees that a helm's wheel turns for each degree of the rudder. 0: unknown.</summary>
+        public float Gear;
+        public string Gearing => Gear > 0f ? Gear.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ":1" : "";
 
         /// <summary>One works at it, so it needs room.</summary>
         public bool IsWorked => !Racks && !Cover;

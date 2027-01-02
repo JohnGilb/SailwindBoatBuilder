@@ -320,28 +320,112 @@ namespace ShipBuilder
         /// <summary>Ships whose helm is a wheel on a post of its own, which looks right on any deck.</summary>
         private static readonly int[] Lenders = { 40, 10, 90, 30, 50 };
 
-        /// <summary>Helms of other ships, for one that has none to copy: a tiller is part of her rudder.</summary>
+        /// <summary>Helms of mods' ships whose stand is somewhere else on her, so that there is no finding it: the Harun Al-Rashid's.</summary>
+        private static readonly Dictionary<int, string[][]> KnownToLend = new Dictionary<int, string[][]>
+        {
+            { 280, new[] { new[] { "wheel control", "harun_frame/HARUN_VISUAL/frame/Xebec_Helm_Stand" } } }
+        };
+
+        /// <summary>
+        /// Helms of other ships, for one that has none to copy: a tiller is part of her rudder. Of those that look and steer alike
+        /// only the first, as many mods took the brig's.
+        /// </summary>
         public static List<FittingInfo> ToLend()
         {
             var all = new List<FittingInfo>();
+            var seen = new HashSet<string>();
             foreach (int lender in Lenders)
-            {
-                BoatRefs ship = Lender(lender);
-                DeckFitting helm = HelmsToLend(ship).FirstOrDefault();
-                GPButtonSteeringWheel wheel = helm?.WheelNamed(null);
-                if (!wheel)
-                    continue;
-                // She is far away and switched off, so there is no asking what it stands on. But it is a post, and has a foot.
-                Bounds box = helm.BoxAtHome(helm.StandShapes());
-                float foot = box.min.y;
-                box.Encapsulate(helm.BoxAtHome(wheel.GetComponentsInChildren<MeshFilter>(true).Where(m => m.sharedMesh && m.name != Outlines.MarkName)));
-                all.Add(new FittingInfo
+                Add(lender, HelmsToLend(Lender(lender)).Take(1));
+            foreach (int lender in SaveLoadManager.instance.GetCurrentObjects().Where(o => o && o.GetComponent<BoatRefs>()).Select(o => o.sceneIndex).Where(i => !Known.ContainsKey(i)))
+                try
                 {
-                    Key = helm.Key, Name = Helm, From = lender, FromName = MastTemplate.NameOf(ship).Replace('_', ' '), Wheel = wheel.name,
-                    Hub = helm.Hub, Home = new Vector3(helm.Hub.x, foot, helm.Hub.z), Box = box
-                });
-            }
+                    Add(lender, HelmsToLend(Lender(lender)).Where(h => IsWheelOnAStand(h, h.WheelNamed(null))));
+                }
+                catch (System.Exception e) // a ship that is built in some other way
+                {
+                    Debug.LogWarning($"[Ship Builder] No helm like that of ship {lender}: {e}");
+                }
             return all;
+
+            void Add(int lender, IEnumerable<DeckFitting> helms)
+            {
+                List<FittingInfo> hers = helms.Where(h => h.WheelNamed(null) && seen.Add(h.LooksLike())).Select(h => h.ToLend(lender)).ToList();
+                for (int i = 1; i < hers.Count; i++)
+                    hers[i].FromWhich = i + 1;
+                all.AddRange(hers);
+            }
+        }
+
+        private FittingInfo ToLend(int lender)
+        {
+            GPButtonSteeringWheel wheel = WheelNamed(null);
+                // She is far away and switched off, so there is no asking what it stands on. But it is a post, and has a foot.
+            Bounds box = BoxAtHome(StandShapes());
+            float foot = box.min.y;
+            box.Encapsulate(BoxAtHome(ShapesOf(wheel.transform)));
+            string name = MastTemplate.NameOf(ship).Replace('_', ' ');
+            return new FittingInfo
+            {
+                Key = Key, Name = Helm, From = lender, FromName = name.StartsWith("The ") ? name.Substring(4) : name, Wheel = wheel.name, Gear = wheel.gearRatio,
+                Hub = Hub, Home = new Vector3(Hub.x, foot, Hub.z), Box = box
+            };
+        }
+
+        /// <summary>The same for two helms that one can't tell apart. Paint doesn't count, as that may change.</summary>
+        private string LooksLike()
+        {
+            GPButtonSteeringWheel wheel = WheelNamed(null);
+            return $"{wheel.gearRatio:0.0} " + string.Join(", ", StandShapes().Concat(ShapesOf(wheel.transform)).Select(m =>
+            {
+                Vector3 size = Vector3.Scale(m.sharedMesh.bounds.size, m.transform.lossyScale);
+                Material paint = m.GetComponent<Renderer>() ? m.GetComponent<Renderer>().sharedMaterial : null;
+                return $"{m.sharedMesh.vertexCount} {Mathf.Abs(size.x):0.0} {Mathf.Abs(size.y):0.0} {Mathf.Abs(size.z):0.0} {(paint ? paint.name.Replace(" (Instance)", "") : "")}";
+            }).ToArray());
+        }
+
+        /// <summary>Mods' ships also have tillers, and handles that can't be seen over a wheel that is part of something larger.</summary>
+        private static bool IsWheelOnAStand(DeckFitting helm, GPButtonSteeringWheel wheel) => wheel && IsRound(wheel) && helm.StandShapes().Any();
+
+        /// <summary>It turns about its x. A tiller is long and thin.</summary>
+        private static bool IsRound(GPButtonSteeringWheel wheel)
+        {
+            var shape = wheel.GetComponent<MeshFilter>();
+            var look = wheel.GetComponent<MeshRenderer>();
+            if (!shape || !shape.sharedMesh || !look || !look.enabled)
+                return false;
+            Vector3 size = Vector3.Scale(shape.sharedMesh.bounds.size, wheel.transform.lossyScale);
+            return HelmEdits.IsRound(size);
+        }
+
+        /// <summary>
+        /// The helms of a mod's ship with all that they stand on, for a copy only: the nearest thing that holds the wheel and something
+        /// else to see, and nothing that has another use.
+        /// </summary>
+        private static IEnumerable<DeckFitting> Mounts(BoatRefs ship)
+        {
+            Transform model = ship.boatModel;
+            int index = ship.GetComponent<SaveableObject>().sceneIndex;
+            if (Known.ContainsKey(index))
+                yield break;
+            if (KnownToLend.TryGetValue(index, out string[][] known))
+                foreach (string[] parts in known)
+                {
+                    Transform[] there = parts.Select(model.Find).Where(p => p).ToArray();
+                    if (there.Length == parts.Length)
+                        yield return new DeckFitting(ship, parts[0], there, Helm);
+                }
+            foreach (GPButtonSteeringWheel wheel in model.GetComponentsInChildren<GPButtonSteeringWheel>(true).Where(w => w.attachedRudder && !w.GetComponent<AddedHelm>() && IsRound(w)))
+                for (Transform holder = wheel.transform.parent; holder && holder != model && holder.IsChildOf(model); holder = holder.parent)
+                {
+                    if (holder.GetComponentsInChildren<GoPointerButton>(true).Any(b => b != wheel) || holder.GetComponentInChildren<Mast>(true) || holder.GetComponentInChildren<HullPlayerCollider>(true))
+                        break;
+                    if (ShapesOf(holder).All(m => m.transform.IsChildOf(wheel.transform)))
+                        continue;
+                    var helm = new DeckFitting(ship, PathOf(holder, model), new[] { holder }, Helm);
+                    if (helm.Box.size.magnitude < LargestStand)
+                        yield return helm;
+                    break;
+                }
         }
 
         /// <summary>The helm that this one is made from, or null.</summary>
@@ -362,7 +446,9 @@ namespace ShipBuilder
         {
             if (!ship || !ship.boatModel || !Rig.CanHave(ship))
                 return new List<DeckFitting>();
-            return (Found.TryGetValue(ship, out List<DeckFitting> found) ? found : Search(ship)).Where(f => f.kind == Helm).ToList();
+            List<DeckFitting> helms = (Found.TryGetValue(ship, out List<DeckFitting> found) ? found : Search(ship)).Where(f => f.kind == Helm).ToList();
+            helms.AddRange(Mounts(ship).Where(m => helms.All(h => h.Key != m.Key)).ToList());
+            return helms;
         }
 
         private Bounds BoxAtHome(IEnumerable<MeshFilter> shapes)

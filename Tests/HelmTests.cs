@@ -90,6 +90,23 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void AWheelIsRoundAndATillerIsNot()
+        {
+            foreach (Vector3 wheel in new[] { new Vector3(0.41f, 1.19f, 1f), new Vector3(0.09f, 1f, 1f), new Vector3(1.13f, -1.62f, 1.62f) })
+                Assert.IsTrue(HelmEdits.IsRound(wheel), wheel.ToString());
+            foreach (Vector3 other in new[] { new Vector3(0.41f, 2.22f, 0.13f), new Vector3(1.06f, 1.33f, 0.21f), new Vector3(0.14f, 0.14f, 3.65f), Vector3.zero })
+                Assert.IsFalse(HelmEdits.IsRound(other), other.ToString());
+        }
+
+        [Test]
+        public void TheGearingReadsTheSameInAnyLanguage()
+        {
+            Assert.AreEqual("7:1", new FittingInfo { Gear = 7f }.Gearing);
+            Assert.AreEqual("2.3:1", new FittingInfo { Gear = 2.25f }.Gearing);
+            Assert.AreEqual("", new FittingInfo().Gearing);
+        }
+
+        [Test]
         public void HerTillerIsOnlyOffWhileThereIsAnotherHelm()
         {
             ShipLayout came = Make.Layout(Make.Mast("m", 0f));

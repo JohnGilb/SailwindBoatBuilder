@@ -53,6 +53,13 @@ namespace ShipBuilder
             });
         }
 
+        /// <summary>A wheel of this size, which turns about its x. A tiller is long and thin.</summary>
+        public static bool IsRound(Vector3 size)
+        {
+            float y = Mathf.Abs(size.y), z = Mathf.Abs(size.z);
+            return Mathf.Min(y, z) > 0.3f && Mathf.Max(y, z) < 1.4f * Mathf.Min(y, z);
+        }
+
         private static Bounds Box(HelmSpec helm)
         {
             var box = new Bounds(helm.Point(helm.Low), Vector3.zero);
