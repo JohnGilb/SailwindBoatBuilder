@@ -79,7 +79,7 @@ namespace ShipBuilder
             WinchSpec model = hull.Winches(WinchSpec.List.Halyard).FirstOrDefault();
             if (model == null || catalog.Mast(mast.Template) == null)
                 return null;
-            float deck = Deck(hull, mast.Foot);
+            float deck = WorkDeck(hull, mast.Foot);
             for (int row = 0; row < 4; row++)
                 foreach (int step in Steps)
                 {
@@ -105,11 +105,30 @@ namespace ShipBuilder
         /// </summary>
         public static float Deck(IHull hull, Vector3 foot)
         {
-            var beside = new[] { new Vector2(0f, -0.6f), new Vector2(0.6f, 0f), new Vector2(-0.6f, 0f), new Vector2(0f, 0.6f) };
-            List<float> decks = beside.Select(b => Standing(Wide(hull, foot.x + b.x, foot.z + b.y), foot.y))
+            List<float> decks = Beside.Select(b => Standing(Wide(hull, foot.x + b.x, foot.z + b.y), foot.y))
                 .Where(y => y != null).Select(y => y.Value).ToList();
             return decks.Count > 0 ? decks.Min() : foot.y;
         }
+
+        /// <summary>
+        /// The deck where halyards are worked at a mast that goes through several, as it may be stepped in a cabin or in the hold: the
+        /// one that fits the nearest halyard of her builders'.
+        /// </summary>
+        public static float WorkDeck(IHull hull, Vector3 foot)
+        {
+            float lowest = Deck(hull, foot);
+            List<WinchSpec> hers = hull.Winches(WinchSpec.List.Halyard);
+            if (hers.Count == 0)
+                return lowest;
+            float worked = hers.OrderBy(w => new Vector2(w.Position.x - foot.x, w.Position.z - foot.z).sqrMagnitude).First().Position.y - ChestHeight;
+            return Beside.Select(b => Wide(hull, foot.x + b.x, foot.z + b.y)).SelectMany(Decks).Where(y => y > lowest).Concat(new[] { lowest })
+                .OrderBy(y => Mathf.Abs(y - worked)).First();
+        }
+
+        private static readonly Vector2[] Beside = { new Vector2(0f, -0.6f), new Vector2(0.6f, 0f), new Vector2(-0.6f, 0f), new Vector2(0f, 0.6f) };
+
+        /// <summary>The surfaces with room to stand up on them.</summary>
+        private static IEnumerable<float> Decks(List<float> surfaces) => surfaces.Where(y => !surfaces.Any(o => o > y && o - y <= Headroom));
 
         /// <summary>
         /// The highest deck at a place: the main deck, or the roof or poop over it. That of most places around, so that an open hatch,

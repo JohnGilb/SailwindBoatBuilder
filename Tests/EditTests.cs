@@ -43,7 +43,7 @@ namespace ShipBuilder.Tests
         /// <summary>Her sheets' winches in the middle went with her rig.</summary>
         public bool NoMiddle;
 
-        public List<WinchSpec> Winches(Line line)
+        public virtual List<WinchSpec> Winches(Line line)
         {
             if (NoMiddle && line == Line.Middle)
                 return new List<WinchSpec>();
