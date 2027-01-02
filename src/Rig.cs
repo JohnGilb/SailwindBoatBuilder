@@ -273,6 +273,7 @@ namespace ShipBuilder
         {
             foreach (Mast mast in Masts)
             {
+                mast.GetComponent<BuiltMast>().Clearing = true;
                 mast.RemoveAllSails();
                 refs.masts[mast.orderIndex] = null;
                 mast.reefWinch = mast.midAngleWinch = mast.leftAngleWinch = mast.rightAngleWinch = new GPButtonRopeWinch[0];
@@ -349,20 +350,24 @@ namespace ShipBuilder
                 {
                     if (!built.BySail.TryGetValue(hung, out BuiltMast.Lines lines) || lines.Spec == null)
                         continue;
-                    Sail sail = hung.GetComponent<Sail>();
-                    lines.Spec.Height = sail.GetCurrentInstallHeight();
-                    lines.Spec.ScaleY = sail.GetScaleY();
-                    lines.Spec.ScaleZ = sail.GetScaleZ();
-                    lines.Spec.Color = sail.activeColor;
-                    lines.Spec.Look = SailLook.Of(sail) ?? lines.Spec.Look;
-                    lines.Spec.MinAngle = sail.minAngle;
-                    lines.Spec.MaxAngle = sail.maxAngle;
+                    Note(hung.GetComponent<Sail>(), lines.Spec);
                     built.Spec.Sails.Add(lines.Spec);
                 }
                 built.Spec.Sails.AddRange(built.Missing);
                 WinchNeeds.Settle(built.Spec, catalog, Layout);
             }
             return Layout.ToJson();
+        }
+
+        internal static void Note(Sail sail, SailSpec spec)
+        {
+            spec.Height = sail.GetCurrentInstallHeight();
+            spec.ScaleY = sail.GetScaleY();
+            spec.ScaleZ = sail.GetScaleZ();
+            spec.Color = sail.activeColor;
+            spec.Look = SailLook.Of(sail) ?? spec.Look;
+            spec.MinAngle = sail.minAngle;
+            spec.MaxAngle = sail.maxAngle;
         }
 
         // ---- The stock rig ----
@@ -629,6 +634,12 @@ namespace ShipBuilder
                     Debug.LogWarning($"[Ship Builder] {refs.name}: sail {sail.Prefab} on {spec.Name} left out, it isn't in the game");
                     built.Missing.Add(sail);
                 }
+            if (spec.Stowed.Count > 0)
+            {
+                foreach (SailSpec sail in spec.Stowed)
+                    built.Stowed.Add(MakeLines(mast, sail));
+                mast.UpdateControllerAttachments(); // hides winches without a line
+            }
             Pulley.ShowBlocks(mast, spec);
         }
 
@@ -1043,7 +1054,7 @@ namespace ShipBuilder
 
         // ---- Sails ----
 
-        public Sail AddSail(Mast mast, SailSpec spec)
+        private BuiltMast.Lines MakeLines(Mast mast, SailSpec spec)
         {
             var built = mast.GetComponent<BuiltMast>();
             Transform PointOnMast(PointSpec point, string name) =>
@@ -1074,13 +1085,26 @@ namespace ShipBuilder
                 AddWinch(built, any.At(refs.transform.InverseTransformPoint(mast.transform.position), any.Angles), "stand-in")
                     .transform.parent.localScale = Vector3.one * 0.001f;
             }
-            built.Pending = lines;
+            return lines;
+        }
+
+        public Sail AddSail(Mast mast, SailSpec spec)
+        {
+            var built = mast.GetComponent<BuiltMast>();
+            BuiltMast.Lines lines = built.Pending = MakeLines(mast, spec);
             mast.LoadSail(new SaveSailData
             {
                 prefabIndex = spec.Prefab, mastIndex = mast.orderIndex, installHeight = spec.Height, sailColor = spec.Color,
                 minAngle = spec.MinAngle, maxAngle = spec.MaxAngle, health = 100f, scaleY = spec.ScaleY, scaleZ = spec.ScaleZ
             });
-            Sail sail = built.BySail.First(s => s.Value == lines).Key.GetComponent<Sail>();
+            return Finish(mast, lines);
+        }
+
+        /// <summary>What is left to do once the game has hung a sail.</summary>
+        internal Sail Finish(Mast mast, BuiltMast.Lines lines)
+        {
+            SailSpec spec = lines.Spec;
+            Sail sail = mast.GetComponent<BuiltMast>().BySail.First(s => s.Value == lines).Key.GetComponent<Sail>();
             // The game sorted the sails while the new one was still at the masthead. Now that it hangs at its height, join
             // the ropes again, or an upper square added before the lower one would keep the sheets.
             mast.UpdateControllerAttachments();

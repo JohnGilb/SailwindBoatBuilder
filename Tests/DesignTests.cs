@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace ShipBuilder.Tests
 {
@@ -50,6 +52,38 @@ namespace ShipBuilder.Tests
             Assert.AreEqual("Old Faithful gaff (1)", ShipLayout.LabelOf(read, read.Sails[0], "gaff"));
             Assert.AreEqual("Old Faithful gaff (2)", ShipLayout.LabelOf(read, read.Sails[1], "gaff"));
             Assert.AreEqual("bKite/b", ShipLayout.LabelOf(read, read.Sails[2], "jib"));
+        }
+
+        [Test]
+        public void AStowedSailIsKeptAndComesBackWithItsNameAndWinches()
+        {
+            MastSpec mast = Make.Mast("a", 0f, Make.Gaff(5f));
+            SailSpec kite = Make.Jib(), other = Make.Jib();
+            kite.Label = "Kite";
+            kite.Height = 8f;
+            kite.Halyard = new WinchSpec { Position = new Vector3(1f, 2f, 3f) };
+            other.Height = 4f;
+            mast.Stowed.Add(other);
+            mast.Stowed.Add(kite);
+            ShipLayout back = ShipLayout.FromJson(Make.Layout(mast).ToJson());
+            MastSpec read = back.Masts[0];
+            Assert.AreEqual(1, read.Sails.Count, "it doesn't hang");
+            Assert.IsTrue(LayoutEdits.Winches(back).Any(w => w.Position == new Vector3(1f, 2f, 3f)), "its winch keeps its place");
+
+            Assert.IsNull(read.Unstow(-5, 8f), "another kind of sail isn't it");
+            SailSpec again = read.Unstow(kite.Prefab, 7.9f);
+            Assert.AreEqual("Kite", again.Label);
+            Assert.IsNotNull(again.Halyard);
+            CollectionAssert.Contains(read.Sails, again);
+            Assert.AreEqual(1, read.Stowed.Count);
+        }
+
+        [Test]
+        public void ALayoutFromBeforeSailsCouldBeStowedStillLoads()
+        {
+            string old = Make.Layout(Make.Mast("a", 0f, Make.Gaff(5f))).ToJson().Replace(",\"Stowed\":[]", "");
+            StringAssert.DoesNotContain("Stowed", old);
+            Assert.IsEmpty(ShipLayout.FromJson(old).Masts[0].Stowed);
         }
 
         [TestCase(null, null)]

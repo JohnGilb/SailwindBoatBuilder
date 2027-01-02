@@ -77,7 +77,7 @@ namespace ShipBuilder
             // Swing limits, at other angles, are taken as they are.
             if (__instance.currentAngle != 0)
                 return true;
-            if (!mast || mast.Spec is StaySpec || mast.Spec is MastSpec spec && !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || !lines.Spec.AsCame)
+            if (!mast || mast.Spec is StaySpec || mast.Spec is MastSpec spec && !spec.KeepFittings || !mast.BySail.TryGetValue(___sail.gameObject, out BuiltMast.Lines lines) || lines.Spec?.AsCame != true)
                 return true;
             return mast.GetComponentInParent<BoatRefs>().GetComponent<Rig>().Masts.Any(m => other.transform.IsChildOf(m.walkColMast)
                 && HasMoved(m.GetComponent<BuiltMast>().Spec));
@@ -94,7 +94,7 @@ namespace ShipBuilder
         private static bool HangsAsItCame(Sail sail)
         {
             BuiltMast on = sail ? sail.GetComponentInParent<BuiltMast>() : null;
-            return on && !HasMoved(on.Spec) && on.BySail.TryGetValue(sail.gameObject, out BuiltMast.Lines lines) && lines.Spec.AsCame;
+            return on && !HasMoved(on.Spec) && on.BySail.TryGetValue(sail.gameObject, out BuiltMast.Lines lines) && lines.Spec?.AsCame == true;
         }
 
         private static bool HasMoved(SparSpec spar) => spar is MastSpec mast ? !mast.KeepFittings : spar is StaySpec stay && !stay.AsCame;

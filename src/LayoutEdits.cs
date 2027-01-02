@@ -92,7 +92,7 @@ namespace ShipBuilder
                 : layout.CarriedBy(mast.Name, () => Winches(layout).Where(w => IsOn(before, stock, w.Position))).Where(w => !moved.Contains(w)).ToList();
             moved.UnionWith(fixedToIt.Cast<object>());
             List<PointSpec> pulleys = stock == null ? new List<PointSpec>()
-                : layout.CarriedBy(mast.Name + " pulleys on it", () => layout.Spars().SelectMany(s => s.Sails).Select(s => s.SheetPoint)
+                : layout.CarriedBy(mast.Name + " pulleys on it", () => layout.Spars().SelectMany(s => s.Sails.Concat(s.Stowed)).Select(s => s.SheetPoint)
                     .Where(p => p != null && IsOn(before, stock, p.At))).Where(p => !moved.Contains(p)).ToList();
             moved.UnionWith(pulleys.Cast<object>());
 
@@ -261,7 +261,7 @@ namespace ShipBuilder
                 layout.Stays.Remove(stay);
         }
 
-        public static IEnumerable<WinchSpec> Winches(ShipLayout layout) => layout.Spars().SelectMany(s => s.Sails)
+        public static IEnumerable<WinchSpec> Winches(ShipLayout layout) => layout.Spars().SelectMany(s => s.Sails.Concat(s.Stowed))
             .SelectMany(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }).Where(w => w != null);
 
         public static bool IsOn(MastSpec mast, MastInfo stock, Vector3 point) =>

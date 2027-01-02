@@ -29,6 +29,15 @@ namespace ShipBuilder
         public readonly List<GPButtonRopeWinch> Winches = new List<GPButtonRopeWinch>();
         public readonly Dictionary<GameObject, Lines> BySail = new Dictionary<GameObject, Lines>();
 
+        /// <summary>The lines of sails that were taken off at sea, by what they are in the layout.</summary>
+        public readonly List<Lines> Stowed = new List<Lines>();
+
+        /// <summary>It is being taken down, with its sails.</summary>
+        public bool Clearing;
+
+        /// <summary>A sail another mod hung just now, until it has been finished.</summary>
+        public Lines Returned;
+
         /// <summary>The lines of the sail being added now; the game joins its ropes before we are given the sail.</summary>
         public Lines Pending;
 
@@ -54,7 +63,7 @@ namespace ShipBuilder
                 GameObject sail = mast.sails[i];
                 if (!BySail.TryGetValue(sail, out Lines lines))
                 {
-                    lines = Pending;
+                    lines = Pending ?? HungByOthers(sail.GetComponent<Sail>());
                     if (lines == null)
                     {
                         Debug.LogWarning("[Ship Builder] " + sail.name + " on " + name + " has no winches of its own");
@@ -112,6 +121,37 @@ namespace ShipBuilder
             mast.mastReefAtt = points;
             mast.mastReefAttExtension = points2;
             mast.midRopeAtt = sheets;
+        }
+
+        /// <summary>
+        /// Its lines, if another mod is hanging a sail at sea: those it had before it was stowed, or else none. It is in the
+        /// layout in either case, or the next save would leave it out. Null in a shipyard, where sails are ours to add.
+        /// </summary>
+        private Lines HungByOthers(Sail sail)
+        {
+            if (GameState.currentShipyard)
+                return null;
+            SailSpec spec = Spec.Unstow(sail.prefabIndex, sail.GetCurrentInstallHeight());
+            Lines lines = spec == null ? null : Stowed.FirstOrDefault(l => l.Spec == spec);
+            if (lines != null)
+                Stowed.Remove(lines);
+            else
+            {
+                Debug.LogWarning("[Ship Builder] " + sail.name + " on " + name + " has no winches of its own; the yard's Ship Builder can give it some");
+                if (spec == null)
+                    Spec.Sails.Add(spec = new SailSpec { Prefab = sail.prefabIndex, Measured = true });
+                lines = new Lines { Spec = spec, HalyardPoint = BySail.Values.Select(l => l.HalyardPoint).FirstOrDefault(p => p) ?? transform };
+            }
+            return Returned = lines;
+        }
+
+        /// <summary>After a sail was taken off at sea: keeps its lines for when it returns.</summary>
+        public void Stow(GameObject sail, Lines lines)
+        {
+            BySail.Remove(sail);
+            Spec.Sails.Remove(lines.Spec);
+            Spec.Stowed.Add(lines.Spec);
+            Stowed.Add(lines);
         }
 
         public void Forget()

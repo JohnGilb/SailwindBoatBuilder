@@ -72,7 +72,7 @@ namespace ShipBuilder
             foreach (SparSpec spar in layout.Spars())
             {
                 spar.Label = CleanLabel(spar.Label);
-                foreach (SailSpec sail in spar.Sails)
+                foreach (SailSpec sail in spar.Sails.Concat(spar.Stowed))
                     sail.Label = CleanLabel(sail.Label);
             }
             return layout;
@@ -239,6 +239,24 @@ namespace ShipBuilder
         /// <summary>Still as version 1 measured it, because the ship its template comes from was missing.</summary>
         public bool OldMeasure;
         public List<SailSpec> Sails = new List<SailSpec>();
+        /// <summary>
+        /// Taken off at sea by another mod, as Virtual Crew stows staysails. Their winches wait for them.
+        /// </summary>
+        public List<SailSpec> Stowed = new List<SailSpec>();
+
+        /// <summary>
+        /// The stowed sail that is being hung again, by its kind and then its height, which is now one of the spar's sails
+        /// again. Null if none of them is of that kind.
+        /// </summary>
+        public SailSpec Unstow(int prefab, float height)
+        {
+            SailSpec sail = Stowed.Where(s => s.Prefab == prefab).OrderBy(s => Mathf.Abs(s.Height - height)).FirstOrDefault();
+            if (sail == null)
+                return null;
+            Stowed.Remove(sail);
+            Sails.Add(sail);
+            return sail;
+        }
     }
 
     public class MastSpec : SparSpec

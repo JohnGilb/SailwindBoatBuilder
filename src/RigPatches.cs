@@ -28,6 +28,41 @@ namespace ShipBuilder
         }
     }
 
+    /// <summary>Virtual Crew stows a staysail by taking it off its stay at sea. In a shipyard, a sail taken off is sold.</summary>
+    [HarmonyPatch(typeof(Mast), nameof(Mast.DetachSailFromMast))]
+    internal static class KeepLinesOfStowed
+    {
+        private static void Prefix(Mast __instance, GameObject sailObject, out BuiltMast.Lines __state)
+        {
+            var built = __instance.GetComponent<BuiltMast>();
+            if (built && !built.Clearing && !GameState.currentShipyard && built.BySail.TryGetValue(sailObject, out __state) && __state.Spec != null)
+                Rig.Note(sailObject.GetComponent<Sail>(), __state.Spec);
+            else
+                __state = null;
+        }
+
+        private static void Postfix(Mast __instance, GameObject sailObject, BuiltMast.Lines __state)
+        {
+            if (__state != null)
+                __instance.GetComponent<BuiltMast>().Stow(sailObject, __state);
+        }
+    }
+
+    /// <summary>And hangs it again as the game does when it loads a ship.</summary>
+    [HarmonyPatch(typeof(Mast), nameof(Mast.LoadSail))]
+    internal static class TakeBackStowed
+    {
+        private static void Postfix(Mast __instance)
+        {
+            var built = __instance.GetComponent<BuiltMast>();
+            if (!built || built.Returned == null)
+                return;
+            BuiltMast.Lines lines = built.Returned;
+            built.Returned = null;
+            __instance.shipRigidbody.GetComponent<Rig>()?.Finish(__instance, lines);
+        }
+    }
+
     /// <summary>
     /// The game only lets a square turn with one below it on the same mast. On stock topmasts Shipyard Expansion goes on to the
     /// mast below, but it doesn't know what ours stand on. One with sheets of its own keeps to them.
