@@ -36,6 +36,8 @@
 - A part's `Name` is its identity and never changes: stays, saves, logs and Virtual Crew go by it. `Label` is the player's name, only to be
   shown. `CrewNames` offers the sails' labels to Virtual Crew (`CrewSails.AddNames`, API 1.4).
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.
+- `StarlingClimb` tells the Starling's mod about the copies of her ratlines, by reflection, as she has a climb of her own. Without it the
+  copies have the game's.
 - `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
   in that mod's repository: change it there and copy it over.
 - `Records` ties layouts to the game's customization records and to the save.

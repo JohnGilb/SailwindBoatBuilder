@@ -576,7 +576,8 @@ namespace ShipBuilder
             Vector3 top = ship.TransformPoint(spec.Foot + lean * Vector3.up * length);
 
             GameObject made = MakeSpar(spec, top, facing);
-            Transform model = CopyModel(template, spec.KeepFittings, made.transform);
+            var copies = new Dictionary<Transform, Transform>();
+            Transform model = CopyModel(template, spec.KeepFittings, made.transform, copies);
             model.localPosition = Vector3.zero;
             model.localRotation = Quaternion.Euler(0f, 0f, spec.Turn);
             model.localScale = Vector3.one * spec.Scale;
@@ -588,7 +589,9 @@ namespace ShipBuilder
             mast.mastCols = model.GetComponents<CapsuleCollider>();
             foreach (CapsuleCollider col in mast.mastCols)
                 col.isTrigger = true;
-            mast.walkColMast = MakeWalkTwin(template, spec, top, facing);
+            mast.walkColMast = MakeWalkTwin(template, spec, top, facing, copies);
+            if (spec.KeepFittings && template.GetComponentsInParent<BoatRefs>(true).Contains(refs)) // she may be switched off as a whole
+                StarlingClimb.Link(copies);
             Complete(mast, spec, (part ? part.mass * spec.Scale * spec.Scale * spec.Scale : 0f) + (spec.Nest?.Mass ?? 0f),
                 template.transform.InverseTransformPoint(template.mastReefAtt[0].position) * spec.Scale);
             if (spec.Shrouds != null)
@@ -788,7 +791,7 @@ namespace ShipBuilder
         /// at scale 1: the game puts the swing check inside it, and only leaves out this very object as an obstacle, so
         /// neither a scaled object nor a scaled child would do.
         /// </summary>
-        private Transform MakeWalkTwin(Mast template, MastSpec spec, Vector3 top, Quaternion facing)
+        private Transform MakeWalkTwin(Mast template, MastSpec spec, Vector3 top, Quaternion facing, Dictionary<Transform, Transform> copies)
         {
             GameObject twin = MakeTwinObject(spec, top, facing);
             twin.tag = template.walkColMast.tag;
@@ -824,16 +827,31 @@ namespace ShipBuilder
             foreach (Transform fitting in shared ? new Transform[0] : template.walkColMast.Cast<Transform>())
             {
                 var shape = fitting.GetComponent<MeshCollider>();
-                if (!shape || fitting.GetComponentInChildren<ShipyardSailColChecker>(true)
-                    || !spec.KeepFittings || !ReachesAway(template.walkColMast, fitting, shape.sharedMesh))
+                if (!spec.KeepFittings || fitting.GetComponentInChildren<ShipyardSailColChecker>(true)
+                    || !(shape ? ReachesAway(template.walkColMast, fitting, shape.sharedMesh) : HoldsRatlines(fitting)))
                     continue;
                 GameObject copy = Instantiate(fitting.gameObject, twin.transform);
+                Pair(fitting, copy.transform, copies);
                 copy.name = fitting.name;
                 copy.transform.localPosition = turn * fitting.localPosition * spec.Scale;
                 copy.transform.localRotation = turn * fitting.localRotation;
                 copy.transform.localScale = fitting.localScale * spec.Scale;
             }
             return twin.transform;
+        }
+
+        /// <summary>
+        /// The Starling has all that belongs to one choice in the yard in a group with no shape of its own: ratlines with their
+        /// ledges, or the floor of a top with the ratlines up to it.
+        /// </summary>
+        private static bool HoldsRatlines(Transform group) => group.GetComponentsInChildren<Collider>(true).Any(c => c.CompareTag("Ratlines"));
+
+        /// <summary>Notes which part of a fresh copy is which. Later, parts may have been taken out of it.</summary>
+        private static void Pair(Transform from, Transform copy, Dictionary<Transform, Transform> copies)
+        {
+            Transform[] theirs = from.GetComponentsInChildren<Transform>(true), ours = copy.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < theirs.Length && i < ours.Length; i++)
+                copies[theirs[i]] = ours[i];
         }
 
         private GameObject MakeTwinObject(SparSpec spec, Vector3 top, Quaternion facing)
@@ -880,10 +898,12 @@ namespace ShipBuilder
         public static float MastRadius(Mast template) => SparShape.Read(template.gameObject, out SparShape shape) ? shape.Radius : 0.1f;
 
         /// <summary>The mast's looks and its cloth collider, without its sails, ropes and game parts.</summary>
-        private static Transform CopyModel(Mast template, bool keepFittings, Transform parent)
+        private static Transform CopyModel(Mast template, bool keepFittings, Transform parent, Dictionary<Transform, Transform> copies = null)
         {
             // The parent is inactive, so nothing in the copy wakes up before it is stripped.
             GameObject copy = Instantiate(template.gameObject, parent);
+            if (copies != null)
+                Pair(template.transform, copy.transform, copies);
             copy.name = "model";
             MeshFilter pole = SparShape.Model(copy); // it may be a child, with crosstrees that reach as far as shrouds do
             foreach (Component part in copy.GetComponentsInChildren<Component>(true).Where(
@@ -896,6 +916,9 @@ namespace ShipBuilder
                     DestroyImmediate(script);
             if (!keepFittings)
             {
+                // The Starling's ratlines are clicked on shapes one doesn't see, which would stay behind without them.
+                foreach (GPButtonRatlines button in copy.GetComponentsInChildren<GPButtonRatlines>(true).Where(b => !b.GetComponent<MeshFilter>()).ToList())
+                    DestroyImmediate(button.gameObject);
                 float reach = StockJoints.Of(template) == null ? FittingReach : CapReach;
                 MeshFilter[] all = copy.GetComponentsInChildren<MeshFilter>(true);
                 List<MeshFilter> away = all.Where(f => f.transform != copy.transform && f != pole && ReachesAway(copy.transform, f.transform, f.sharedMesh, reach)).ToList();
