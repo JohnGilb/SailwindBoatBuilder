@@ -1480,7 +1480,7 @@ namespace ShipBuilder
                 MastInfo stock = Session.Catalog.Mast(mast.Template);
                 WinchSpots.Around(mast, winch, out float around, out float up);
                 if (Number("Round the mast", ref around, -180f, 180f, 45f, "°") | Number("Height on it", ref up, 0f, stock.Length * mast.Scale, 0.05f, "m"))
-                    Session.Put(need, winch.OnMast(mast, stock.Radius * mast.Scale, around, up, true));
+                    Session.Put(need, WinchSeat.On(mast, Session.Catalog, winch, around, up, WinchSeat.Off(mast, Session.Catalog, winch), true));
             }
             else
             {
@@ -1492,6 +1492,7 @@ namespace ShipBuilder
                 else if (Number("Height", ref at.y, -2f, 15f, 0.05f, "m"))
                     Session.Put(need, winch.At(at, winch.Angles));
             }
+            OffField(need, winch, mast);
             Vector3 angles = Signed(winch.Angles);
             if (Number("Turn", ref angles.z, -180f, 180f, 45f, "°"))
                 Session.Put(need, winch.At(winch.Position, angles));
@@ -1511,6 +1512,25 @@ namespace ShipBuilder
                 Session.Touch();
             }
             PulleyLine(need);
+        }
+
+        /// <summary>To close the last bit of air behind a winch, or to bring it out. 0 is where a click puts it.</summary>
+        private void OffField(Need need, WinchSpec winch, MastSpec mast)
+        {
+            const float most = 10f; // centimetres
+            if (!(Session.OffOf(winch) is float off))
+                return;
+            float now = off * 100f;
+            if (!Number(mast != null ? "Off the mast" : "Off the surface", ref now, -most, most, 0.5f, "cm"))
+                return;
+            if (mast != null)
+            {
+                WinchSpots.Around(mast, winch, out float around, out float up);
+                WinchSpec moved = WinchSeat.On(mast, Session.Catalog, winch, around, up, now / 100f);
+                Session.Put(need, winch.At(moved.Position, winch.Angles));
+            }
+            else
+                Session.Put(need, winch.At(winch.Position + StayMath.Turned(winch.Angles, Vector3.forward) * (now / 100f - off), winch.Angles));
         }
 
         /// <summary>On the winch of a sheet that can go through a pulley.</summary>

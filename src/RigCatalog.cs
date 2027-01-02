@@ -63,6 +63,14 @@ namespace ShipBuilder
         SailInfo Sail(int prefab);
         MastInfo Mast(MastRef template);
 
+        /// <summary>From the axis of a stock mast to its surface, before scaling.</summary>
+        /// <param name="degrees">Round it, from its own front, clockwise from above.</param>
+        /// <param name="up">From its foot.</param>
+        float Timber(MastRef template, float degrees, float up);
+
+        /// <summary>From what a winch of this kind is mounted on to its origin.</summary>
+        float Depth(WinchSpec winch);
+
         /// <summary>This stock mast has a crow's nest that the yard fitted.</summary>
         /// <param name="all">All of the ship's masts. The nest may be on one below.</param>
         bool HasNest(MastRef template, IEnumerable<MastRef> all);
@@ -173,6 +181,52 @@ namespace ShipBuilder
             if (!nests.TryGetValue(mast, out Nests seen) || Time.unscaledTime > seen.Looked + again && !IsHiddenByUs(mast))
                 nests[mast] = seen = new Nests { Round = StockNest.Round(mast, out bool own), Own = own, Looked = Time.unscaledTime };
             return seen.Own || seen.Round.Count > 0 && seen.Round.Any(n => StockNest.Holds(mast, n, all.Select(t => t?.Find())));
+        }
+
+        private readonly Dictionary<string, float> timber = new Dictionary<string, float>(), depths = new Dictionary<string, float>();
+
+        private static string KeyOf(MastRef part) => part.Ship + "/" + part.Slot + "/" + part.Name;
+
+        public float Timber(MastRef template, float degrees, float up)
+        {
+            // It is asked for every frame while the mouse is on a mast. A centimetre and a degree are close enough.
+            int height = Mathf.RoundToInt(up * 100f), angle = Mathf.RoundToInt(Mathf.Repeat(degrees, 360f));
+            string key = template == null ? "" : KeyOf(template) + "/" + height + "/" + angle;
+            if (timber.TryGetValue(key, out float known))
+                return known;
+            Mast mast = template?.Find();
+            if (!mast)
+                return 0.1f;
+            float radius = Rig.MastRadius(mast);
+            return timber[key] = MastTimber.Measure(mast, radius, angle, height / 100f - Rig.MastLength(mast)) ?? radius;
+        }
+
+        public float Depth(WinchSpec winch)
+        {
+            const float usual = 0.08f;
+            if (winch.Mast == null)
+                return WinchSpots.Gap; // no real one: PulleySpots.AsWinch
+            string key = KeyOf(winch.Mast) + "/" + winch.From + "/" + winch.Index;
+            if (depths.TryGetValue(key, out float known))
+                return known;
+            Mast mast = winch.Mast.Find();
+            GPButtonRopeWinch[] list = mast ? WinchSpec.ListOf(mast, winch.From) : null;
+            GPButtonRopeWinch made = list != null && winch.Index >= 0 && winch.Index < list.Length ? list[winch.Index] : null;
+            if (!made)
+                return usual;
+            Matrix4x4 to = Matrix4x4.TRS(made.transform.position, made.transform.rotation, Vector3.one).inverse; // as large as it is, as its copies are
+            float? back = WinchSeat.BackOf(made.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh && f.GetComponent<MeshRenderer>())
+                .Select(f => Reach(f.sharedMesh.bounds, to * f.transform.localToWorldMatrix)));
+            return depths[key] = back == null ? usual : back.Value - WinchSeat.Bite;
+        }
+
+        /// <summary>From where to where a box goes along the z axis of another frame.</summary>
+        private static Vector2 Reach(Bounds box, Matrix4x4 to)
+        {
+            Vector3 along = to.GetRow(2);
+            float middle = to.MultiplyPoint3x4(box.center).z;
+            float half = Mathf.Abs(along.x) * box.extents.x + Mathf.Abs(along.y) * box.extents.y + Mathf.Abs(along.z) * box.extents.z;
+            return new Vector2(middle - half, middle + half);
         }
 
         private readonly Dictionary<string, Joint> joints = new Dictionary<string, Joint>();

@@ -945,6 +945,21 @@ namespace ShipBuilder
             Touch();
         }
 
+        /// <summary>
+        /// How far out a winch is from where it would go if one clicked there. Null if there is nothing behind it.
+        /// </summary>
+        public float? OffOf(WinchSpec winch)
+        {
+            const float before = 0.3f, behind = 0.5f;
+            if (WinchSpots.MastUnder(Work, Catalog, winch) is MastSpec mast)
+                return WinchSeat.Off(mast, Catalog, winch);
+            Vector3 outward = StayMath.Turned(winch.Angles, Vector3.forward);
+            if (!(Hull.Hit(winch.Position + outward * before, -outward) is Vector3 on))
+                return null;
+            float off = Vector3.Dot(winch.Position - on, outward);
+            return off < behind ? off - WinchSpots.Gap : (float?)null;
+        }
+
         public void Put(Need need, WinchSpec winch)
         {
             WinchSpots.Put(need.Sail, need.Line, winch, Pairs);
