@@ -30,6 +30,8 @@
 - `Ghost` is the green shape of what isn't there yet; `EditorWindow.ShowGhost` says what it is for.
 - `DeckGear` takes fife rails and the like off copied masts, by name or by shape, from what is seen and what is walked into.
   `MeshParts` splits and cuts meshes for it.
+- A part's `Name` is its identity and never changes: stays, saves, logs and Virtual Crew go by it. `Label` is the player's name, only to be
+  shown. `CrewNames` offers the sails' labels to Virtual Crew (`CrewSails.AddNames`, API 1.4).
 - `ShroudEdits` finds where shrouds go and which masts need them, `ShroudBuilder` makes them. `CrowsNest` has the nests.
 - `RigReport` puts the layouts and what is wrong with them in Black Box's problem reports. `BlackBoxClient` is a copy of the file
   in that mod's repository: change it there and copy it over.

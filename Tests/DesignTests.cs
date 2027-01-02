@@ -36,6 +36,29 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void NamesComeBackAndNeverTouchTheOnesPartsAreKnownBy()
+        {
+            MastSpec mast = Make.Mast("a", 0f, Make.Gaff(5f), Make.Gaff(9f), Make.Jib());
+            Assert.IsNull(ShipLayout.LabelOf(mast, mast.Sails[0], "gaff"));
+            mast.Label = "Old Faithful";
+            mast.Sails[2].Label = "<b>Kite</b>\n";
+            ShipLayout back = ShipLayout.FromJson(Make.Layout(mast).ToJson());
+            MastSpec read = back.Masts[0];
+            Assert.AreEqual("a", read.Name);
+            Assert.AreEqual("Old Faithful", read.Label);
+            Assert.AreEqual("bKite/b", read.Sails[2].Label); // others' designs can't put tags in our text
+            Assert.AreEqual("Old Faithful gaff (1)", ShipLayout.LabelOf(read, read.Sails[0], "gaff"));
+            Assert.AreEqual("Old Faithful gaff (2)", ShipLayout.LabelOf(read, read.Sails[1], "gaff"));
+            Assert.AreEqual("bKite/b", ShipLayout.LabelOf(read, read.Sails[2], "jib"));
+        }
+
+        [TestCase(null, null)]
+        [TestCase("  ", null)]
+        [TestCase("<>", null)]
+        [TestCase("  Main ", "Main")]
+        public void ANameIsTidied(string given, string kept) => Assert.AreEqual(kept, ShipLayout.CleanLabel(given));
+
+        [Test]
         public void OnesThatOthersNamedCanBeUsedToo()
         {
             string odd = " a very long name that someone gave a file they share with friends";

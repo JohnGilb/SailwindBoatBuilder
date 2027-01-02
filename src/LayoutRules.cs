@@ -72,7 +72,7 @@ namespace ShipBuilder
                     Error(mast, "the ship this mast comes from isn't in the game");
                 foreach (SailSpec sail in mast.Sails)
                     if (catalog.Sail(sail.Prefab)?.Staysail == true)
-                        Error(mast, catalog.Sail(sail.Prefab).Name + " belongs on a stay", sail);
+                        Error(mast, Called(sail, catalog) + " belongs on a stay", sail);
                 if (hull != null && !Stands(mast))
                     Fail(Fault.MastOffDeck, mast, !hull.Surfaces(mast.Foot.x, mast.Foot.z).Any() ? "doesn't stand on the ship"
                         : mast.Foot.y < hull.DeepestFoot - FootReach ? "goes out through her bottom" : "stands in the air");
@@ -103,7 +103,7 @@ namespace ShipBuilder
                     Error(stay, "its ends are too close together");
                 foreach (SailSpec sail in stay.Sails)
                     if (catalog.Sail(sail.Prefab)?.Staysail == false)
-                        Error(stay, catalog.Sail(sail.Prefab).Name + " belongs on a mast", sail);
+                        Error(stay, Called(sail, catalog) + " belongs on a mast", sail);
                 string cantCarry = StayMath.CantCarry(upper, lower);
                 if (cantCarry != null && stay.Sails.Count > 0)
                     Error(stay, "can't carry a sail: " + cantCarry);
@@ -132,7 +132,7 @@ namespace ShipBuilder
                 }
                 foreach (SailSpec sail in sprit.Sails)
                     if (catalog.Sail(sail.Prefab)?.Square == false)
-                        Error(sprit, catalog.Sail(sail.Prefab).Name + " doesn't fit there: a bowsprit only takes squares", sail);
+                        Error(sprit, Called(sail, catalog) + " doesn't fit there: a bowsprit only takes squares", sail);
                 CheckHeights(sprit, stock.Band * sprit.Scale, stock.Below * sprit.Scale);
             }
 
@@ -146,7 +146,7 @@ namespace ShipBuilder
                         winches.Add(new KeyValuePair<Need, WinchSpec>(need, need.Winch));
                     else
                         found.Add(new Problem
-                            { Kind = Fault.NoWinch, Error = true, Spar = spar, Text = $"{catalog.Sail(need.Sail.Prefab).Name} needs a winch for its {NameOf(need.Line)}", Parts = new object[] { need.Sail }, Line = need.Line });
+                            { Kind = Fault.NoWinch, Error = true, Spar = spar, Text = $"{Called(need.Sail, catalog)} needs a winch for its {NameOf(need.Line)}", Parts = new object[] { need.Sail }, Line = need.Line });
                 }
                 int fitted = spar.Sails.Sum(s => new[] { s.Halyard, s.Middle, s.Port, s.Starboard }.Count(w => w != null));
                 int spare = fitted - needs.Count(n => n.Met) - spar.Sails.Where(s => catalog.Sail(s.Prefab) == null)
@@ -161,7 +161,7 @@ namespace ShipBuilder
             if (hull != null)
                 foreach (KeyValuePair<Need, WinchSpec> winch in winches)
                 {
-                    string name = catalog.Sail(winch.Key.Sail.Prefab).Name + "'s " + NameOf(winch.Key.Line) + " winch ";
+                    string name = Called(winch.Key.Sail, catalog) + "'s " + NameOf(winch.Key.Line) + " winch ";
                     if (!hull.HoldsWinch(winch.Value.Position)
                         && !layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && LayoutEdits.IsOn(m, stock, winch.Value.Position)))
                         Fail(Fault.WinchInMidAir, winch.Key.Spar, name + "hangs in mid-air", winch.Value);
@@ -172,7 +172,7 @@ namespace ShipBuilder
                 foreach (SparSpec spar in spars)
                     foreach (SailSpec sail in spar.Sails.Where(s => s.SheetPoint?.Placed == true && catalog.Sail(s.Prefab)?.Pulley == true))
                         if (!PulleySpots.IsHeld(layout, catalog, hull, sail.SheetPoint))
-                            Advice(Fault.PulleyInMidAir, spar, catalog.Sail(sail.Prefab).Name + "'s pulley hangs in mid-air", sail.SheetPoint);
+                            Advice(Fault.PulleyInMidAir, spar, Called(sail, catalog) + "'s pulley hangs in mid-air", sail.SheetPoint);
             if (hull != null && layout.Fittings.Count + layout.Helms.Count > 0)
                 CheckFittings();
             if (spars.All(s => s.Sails.Count == 0))
@@ -240,7 +240,7 @@ namespace ShipBuilder
                 for (int i = 0; i < spar.Sails.Count; i++)
                     for (int j = i + 1; j < spar.Sails.Count; j++)
                         if (Overlap(spar.Sails[i], spar.Sails[j], catalog))
-                            Fail(Fault.SailsOverlap, spar, $"{catalog.Sail(spar.Sails[i].Prefab).Name} and {catalog.Sail(spar.Sails[j].Prefab).Name} overlap", spar.Sails[i], spar.Sails[j]);
+                            Fail(Fault.SailsOverlap, spar, $"{Called(spar.Sails[i], catalog)} and {Called(spar.Sails[j], catalog)} overlap", spar.Sails[i], spar.Sails[j]);
             }
 
             bool Stands(MastSpec mast) =>
@@ -268,6 +268,9 @@ namespace ShipBuilder
                 return false;
             return Mathf.Max(a.Height - one.Height * a.ScaleY, b.Height - other.Height * b.ScaleY) <= Mathf.Min(a.Height, b.Height);
         }
+
+        /// <summary>The player's name for a sail, or its kind.</summary>
+        public static string Called(SailSpec sail, IRigCatalog catalog) => sail.Label ?? catalog.Sail(sail.Prefab)?.Name ?? "sail " + sail.Prefab;
 
         public static string NameOf(WinchSpec.List line)
         {

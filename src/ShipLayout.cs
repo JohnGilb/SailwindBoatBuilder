@@ -69,7 +69,36 @@ namespace ShipBuilder
                 layout = (ShipLayout)new DataContractJsonSerializer(typeof(ShipLayout)).ReadObject(stream);
             if (layout == null || layout.Version < 1 || layout.Version > CurrentVersion)
                 throw new FormatException("unknown layout version " + layout?.Version);
+            foreach (SparSpec spar in layout.Spars())
+            {
+                spar.Label = CleanLabel(spar.Label);
+                foreach (SailSpec sail in spar.Sails)
+                    sail.Label = CleanLabel(sail.Label);
+            }
             return layout;
+        }
+
+        public const int LongestLabel = 32;
+
+        /// <summary>A name the player gave, fit to show: a design may come from anyone, and the game's text takes tags. Null for none.</summary>
+        public static string CleanLabel(string label)
+        {
+            if (label == null)
+                return null;
+            string clean = new string(label.Where(c => c != '<' && c != '>' && !char.IsControl(c)).ToArray()).Trim();
+            return clean.Length == 0 ? null : clean.Length > LongestLabel ? clean.Substring(0, LongestLabel).Trim() : clean;
+        }
+
+        /// <summary>
+        /// What the player calls this sail, by its own name or that of what it hangs on. Null if they named neither.
+        /// </summary>
+        /// <param name="kind">What the game calls such a sail.</param>
+        public static string LabelOf(SparSpec spar, SailSpec sail, string kind)
+        {
+            if (sail.Label != null || spar.Label == null)
+                return sail.Label;
+            List<SailSpec> same = spar.Sails.Where(s => s.Label == null && s.Prefab == sail.Prefab).ToList();
+            return spar.Label + " " + kind + (same.Count > 1 ? " (" + (same.IndexOf(sail) + 1) + ")" : "");
         }
 
         /// <summary>
@@ -200,6 +229,8 @@ namespace ShipBuilder
     {
         /// <summary>Unique on the ship, and never changed: Virtual Crew knows sails by it, and stays hold on to it.</summary>
         public string Name;
+        /// <summary>What the player calls it, only to be shown. Null: by what it is made from.</summary>
+        public string Label;
         /// <summary>
         /// Its place in the game's list of masts. Must never change once given: other mods keep sail data by it. -1: none yet.
         /// </summary>
@@ -285,6 +316,8 @@ namespace ShipBuilder
     public class SailSpec
     {
         public int Prefab;
+        /// <summary>What the player calls it, only to be shown. Null: by its kind.</summary>
+        public string Label;
         /// <summary>Metres from the bottom of the mast's sail band to the top of the sail.</summary>
         public float Height;
         public float ScaleY = 1f, ScaleZ = 1f;

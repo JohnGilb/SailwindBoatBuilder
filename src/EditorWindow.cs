@@ -152,7 +152,9 @@ namespace ShipBuilder
             if (again || !ReferenceEquals(pick, shownPick))
             {
                 shownPick = pick;
-                HashSet<UnityEngine.Object> shown = Session.Shown(tab == Tab.Winches ? Chosen()?.Sail : pick);
+                HashSet<UnityEngine.Object> shown = Session.Shown(pick);
+                if (tab == Tab.Winches)
+                    shown.UnionWith(Session.Shown(Chosen()?.Sail)); // what the winch works
                 shown.ExceptWith(Session.Conflicts()); // red tells more
                 picks.Show(Session.Ship, shown);
             }
@@ -951,6 +953,7 @@ namespace ShipBuilder
         private void MastFields(MastSpec mast)
         {
             GUILayout.Space(6f);
+            NameField(mast);
             Vector3 foot = mast.Foot, lean = Signed(mast.Lean);
             if (Number("Fore and aft", ref foot.z, Session.Stern, Session.Bow, 0.05f, "m"))
                 Session.Move(mast, foot.x, foot.z);
@@ -1262,6 +1265,7 @@ namespace ShipBuilder
         private void StayFields(StaySpec stay)
         {
             GUILayout.Space(6f);
+            NameField(stay);
             if (StayMath.Ends(Session.Work, stay, out Vector3 upper, out Vector3 lower))
             {
                 string cant = StayMath.CantCarry(upper, lower);
@@ -1425,7 +1429,7 @@ namespace ShipBuilder
                 {
                     number++;
                     bool was = IsChosen(need);
-                    if (GUILayout.Toggle(was, $"{number}. {Session.Catalog.Sail(need.Sail.Prefab).Name}, {LayoutRules.NameOf(need.Line)}{(need.Met ? "" : ": none")}", GUI.skin.button) && !was)
+                    if (GUILayout.Toggle(was, $"{number}. {LayoutRules.Called(need.Sail, Session.Catalog)}, {LayoutRules.NameOf(need.Line)}{(need.Met ? "" : ": none")}", GUI.skin.button) && !was)
                     {
                         PickLine(need);
                         placing = !need.Met;
@@ -1579,6 +1583,7 @@ namespace ShipBuilder
         private void SailFields(SparSpec spar, SailSpec sail)
         {
             GUILayout.Space(6f);
+            NameField(spar, sail);
             LayoutEdits.HeightRange(Session.Work, spar, sail, Session.Catalog, out float least, out float most);
             float height = sail.Height, size = sail.ScaleY * 100f, width = sail.ScaleZ * 100f;
             if (Number("Height", ref height, least, most, 0.05f, "m"))
@@ -1779,7 +1784,46 @@ namespace ShipBuilder
 
         private static string Mark(FittingInfo fitting) => fitting.Key.StartsWith("SE_") ? MastTemplate.ExpansionMark : "";
 
-        private string NameOf(SparSpec spar)
+        /// <summary>What it says in the field for a new name, and for which part, with the name it had then.</summary>
+        private string newName = "", naming;
+
+        /// <summary>A field to name a part. It keeps what it is made from in sight.</summary>
+        private void NameField(SparSpec spar, SailSpec sail = null)
+        {
+            string label = sail != null ? sail.Label : spar.Label, own = sail != null ? Session.Catalog.Sail(sail.Prefab)?.Name ?? "sail" : StockNameOf(spar);
+            string key = spar.Name + "/" + (sail == null ? -1 : spar.Sails.IndexOf(sail)) + "/" + label;
+            if (naming != key)
+            {
+                naming = key;
+                newName = label ?? "";
+            }
+            bool enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
+                && GUI.GetNameOfFocusedControl() == NameControl;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Name", GUILayout.Width(44f));
+            GUI.SetNextControlName(NameControl);
+            newName = GUILayout.TextField(newName, ShipLayout.LongestLabel);
+            string clean = ShipLayout.CleanLabel(newName);
+            bool was = GUI.enabled;
+            GUI.enabled = was && clean != label;
+            if (GUILayout.Button(clean == null && label != null ? "Take off" : "Rename", GUILayout.Width(80f)) || enter && GUI.enabled)
+            {
+                if (enter)
+                    Event.current.Use();
+                GUIUtility.keyboardControl = 0;
+                Session.Rename(spar, sail, clean, own);
+            }
+            GUI.enabled = was;
+            GUILayout.EndHorizontal();
+            if (label != null)
+                GUILayout.Label("Original name: " + own, wrapped);
+        }
+
+        private const string NameControl = "ship builder name";
+
+        private string NameOf(SparSpec spar) => spar.Label ?? StockNameOf(spar);
+
+        private string StockNameOf(SparSpec spar)
         {
             Mast template = spar.Template?.Find();
             string name = template ? MastTemplate.NameOf(template) : spar.Name;
@@ -1794,9 +1838,7 @@ namespace ShipBuilder
 
         private string SailName(SailSpec sail)
         {
-            GameObject[] all = PrefabsDirectory.instance.sails;
-            string name = sail.Prefab >= 0 && sail.Prefab < all.Length && all[sail.Prefab] ? all[sail.Prefab].GetComponent<Sail>().sailName : "sail " + sail.Prefab;
-            return $"{name}, {sail.ScaleY * 100f:0}%, at {sail.Height:0.0} m";
+            return $"{LayoutRules.Called(sail, Session.Catalog)}, {sail.ScaleY * 100f:0}%, at {sail.Height:0.0} m";
         }
 
         private static Vector3 Signed(Vector3 angles) =>

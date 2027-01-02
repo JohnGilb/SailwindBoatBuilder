@@ -229,6 +229,7 @@ namespace ShipBuilder
                     rig.AddBowsprit(spec, stock);
             }
             Hull.RigChanged();
+            CrewNames.Offer();
         }
 
         /// <summary>Puts each helm and pump that can be moved where the layout says, or where it came.</summary>

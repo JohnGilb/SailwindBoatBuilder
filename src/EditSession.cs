@@ -198,6 +198,30 @@ namespace ShipBuilder
             redo.Clear();
         });
 
+        /// <summary>
+        /// Gives a part a name of the player's, or takes it off with nothing. Nothing else changes, so her stock rig still counts as such.
+        /// </summary>
+        /// <param name="name">What it goes by without one, for the record.</param>
+        public void Rename(SparSpec spar, SailSpec sail, string label, string name)
+        {
+            label = ShipLayout.CleanLabel(label);
+            if (label == (sail != null ? sail.Label : spar.Label))
+                return;
+            if (sail != null) sail.Label = label;
+            else spar.Label = label;
+            RigReport.Note((sail != null ? $"{name} on {spar.Name}" : spar.Name) + (label == null ? " has its own name again" : " named \"" + label + "\""));
+            if (touched)
+                return; // goes along with that change
+            Try("rename it", () =>
+            {
+                string before = shown;
+                Show(Work);
+                undo.Push(before);
+                redo.Clear();
+                unconfirmed = true;
+            });
+        }
+
         public void Undo() => Step(undo, redo);
         public void Redo() => Step(redo, undo);
 
@@ -420,7 +444,8 @@ namespace ShipBuilder
                     ShipyardSailColChecker checker = sail.GetComponent<SailConnections>().colChecker;
                     Problem Wrong(string text) => new Problem
                     {
-                        Error = true, Text = sail.sailName + text, Spar = Work.Spars().FirstOrDefault(s => s.Name == mast.name),
+                        Error = true, Spar = Work.Spars().FirstOrDefault(s => s.Name == mast.name),
+                        Text = (Work.Spars().SelectMany(s => s.Sails).FirstOrDefault(s => Hung(s).Key == hung)?.Label ?? sail.sailName) + text,
                         Parts = Work.Spars().SelectMany(s => s.Sails).Where(s => Hung(s).Key == hung).Cast<object>().ToArray()
                     };
                     if (checker.checking)
@@ -473,9 +498,10 @@ namespace ShipBuilder
             return parts;
         }
 
-        /// <summary>What to outline for a part that is picked. A winch or a pulley shows by its handle.</summary>
+        /// <summary>What to outline for a part that is picked. A pulley shows by its handle.</summary>
         public HashSet<UnityEngine.Object> Shown(object part) => new HashSet<UnityEngine.Object>((!rig || part == null ? new Renderer[0]
-            : part is SailSpec sail ? Looks(Hung(sail).Key) : part is FittingInfo ? LooksOf(part) : part is SparSpec spar && !(part is SpritSpec) ? Looks(MastOf(spar))
+            : part is SailSpec sail ? Looks(Hung(sail).Key) : part is FittingInfo ? LooksOf(part) : part is WinchSpec winch ? Looks(WinchOf(winch))
+            : part is SparSpec spar && !(part is SpritSpec) ? Looks(MastOf(spar))
             : new Renderer[0]).Cast<UnityEngine.Object>());
 
         // ---- Where things are, for the camera ----
