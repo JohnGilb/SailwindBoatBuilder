@@ -311,8 +311,9 @@ namespace ShipBuilder
         }
 
         /// <summary>
-        /// Hangs a sail where there is room, as high as it goes. One too tall for the mast is made smaller. If the mast is
-        /// full it hangs at the top, over the others, for the Captain to sort out.
+        /// Hangs a sail where there is room: a square as high as it goes, any other as low as the game's own yard would, above
+        /// those already there. One too tall for the mast is made smaller. If the mast is full it hangs at the top, over the
+        /// others, for the Captain to sort out.
         /// </summary>
         public static SailSpec AddSail(ShipLayout layout, SparSpec spar, int prefab, int color, IRigCatalog catalog)
         {
@@ -320,7 +321,8 @@ namespace ShipBuilder
             float band = Band(layout, spar, catalog, out float reach);
             var sail = new SailSpec { Prefab = prefab, Color = color };
             // It comes in the size the stock mast would take. The Captain may well make it larger.
-            float room = band + (info.Low && !(spar is StaySpec) ? (catalog.Mast(spar.Template)?.Below ?? 0f) * ((spar as MastSpec)?.Scale ?? ((SpritSpec)spar).Scale) : 0f);
+            float below = info.Low && !(spar is StaySpec) ? (catalog.Mast(spar.Template)?.Below ?? 0f) * ((spar as MastSpec)?.Scale ?? ((SpritSpec)spar).Scale) : 0f;
+            float room = band + below;
             if (info.Height * info.Scale > room)
                 sail.ScaleY = sail.ScaleZ = Mathf.Max(SmallestSail, Mathf.Floor(room / info.Height * 20f) / 20f);
             else
@@ -331,7 +333,10 @@ namespace ShipBuilder
             float highest = spar is MastSpec mast ? band - Clear(layout, mast, height, catalog) : band;
             if (highest < lowest)
                 highest = band;
-            foreach (float top in new[] { highest, band }.Distinct().Concat(spar.Sails.Select(o => Bottom(o, catalog) - Gap)).OrderByDescending(t => t <= highest).ThenByDescending(t => t))
+            IEnumerable<float> tops = new[] { highest, band }.Distinct().Concat(spar.Sails.Select(o => Bottom(o, catalog) - Gap)).OrderByDescending(t => t <= highest).ThenByDescending(t => t);
+            if (!info.Square)
+                tops = new[] { height - below }.Concat(spar.Sails.Select(o => o.Height + Gap + height)).Where(t => t <= highest).OrderBy(t => t).Concat(tops);
+            foreach (float top in tops.ToList())
             {
                 sail.Height = top;
                 if (top <= band && top >= lowest && !spar.Sails.Any(o => LayoutRules.Overlap(sail, o, catalog)))

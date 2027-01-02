@@ -177,6 +177,29 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void GaffsFillAMastFromTheBottom()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            ShipLayout layout = Make.Layout(mast);
+            SailSpec Add(int prefab) => LayoutEdits.AddSail(layout, mast, prefab, 0, Game);
+            Assert.AreEqual(5f, Add(Catalog.Gaff).Height, 0.001f);
+            Assert.AreEqual(10f, Add(Catalog.Square).Height, 0.001f); // they may share the mast
+            mast.Sails[0].ScaleY = mast.Sails[0].ScaleZ = 0.9f; // so there is room for another
+            mast.Sails[0].Height = 4.5f;
+            Assert.AreEqual(9.55f, Add(Catalog.Gaff).Height, 0.001f);
+            Assert.IsFalse(Errors(layout).Any(e => e.Contains("overlap")));
+        }
+
+        [Test]
+        public void JibsStartAtTheFootOfTheirStay()
+        {
+            MastSpec mast = Make.Mast("m", 0f);
+            StaySpec stay = Make.Stay(mast);
+            SailSpec jib = LayoutEdits.AddSail(Make.Layout(mast, stay), stay, Catalog.Jib, 0, Game);
+            Assert.AreEqual(6f * jib.ScaleY, jib.Height, 0.001f);
+        }
+
+        [Test]
         public void TallSailIsMadeToFit()
         {
             MastSpec mast = Make.Mast("m", 0f);
