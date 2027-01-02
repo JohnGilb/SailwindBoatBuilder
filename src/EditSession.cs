@@ -823,8 +823,22 @@ namespace ShipBuilder
 
         private List<FittingInfo> lent;
 
-        /// <summary>Helms of other ships she could have one like, as she may have none of her own to copy. None if she has no rudder.</summary>
+        /// <summary>All helms she could have one like. None if she has no rudder.</summary>
         public List<FittingInfo> HelmsToLend() => lent ?? (lent = AddedHelm.RudderOn(Ship) ? DeckFitting.ToLend() : new List<FittingInfo>());
+
+        /// <summary>Those that aren't like one of her own.</summary>
+        public List<FittingInfo> HelmsOfOthers()
+        {
+            int ship = Ship.GetComponent<SaveableObject>().sceneIndex;
+            List<string> own = OwnHelms().Select(f => f.Key).ToList();
+            var looks = new HashSet<string>(DeckFitting.LooksOfOwn(Ship));
+            return HelmsToLend().Where(h => !looks.Contains(h.Look) && !(h.From == ship && own.Contains(h.Key))).ToList();
+        }
+
+        private List<FittingInfo> OwnHelms() => Fittings().Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
+
+        /// <summary>What this helm was made from, hers or lent, or null.</summary>
+        public FittingInfo ModelOf(HelmSpec helm) => (helm.From == 0 ? Fittings() : HelmsToLend()).FirstOrDefault(f => !f.Added && f.From == helm.From && f.Key == helm.What);
 
         /// <summary>She has one, on her or taken off by us. It may be a wheel whose stand we can't tell.</summary>
         public bool HasTiller => DeckFitting.Tillers(Ship, Work.IsTillerOff).Count > 0;
@@ -852,7 +866,7 @@ namespace ShipBuilder
         /// <summary>Another helm like this one, hers or lent.</summary>
         public HelmSpec AddHelm(FittingInfo model)
         {
-            HelmSpec helm = HelmEdits.Add(Work, model, Hull, Catalog, model.From == 0 ? null : Tiller());
+            HelmSpec helm = HelmEdits.Add(Work, model, Hull, Catalog, model.From == 0 ? null : Tiller(), OwnHelms().FirstOrDefault());
             Touch();
             return helm;
         }

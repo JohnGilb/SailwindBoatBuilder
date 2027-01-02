@@ -93,7 +93,7 @@ namespace ShipBuilder
         public List<float> Bare(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship), false);
 
         public List<FittingInfo> Fittings() => DeckFitting.Of(ship).Where(f => f.IsFitted)
-            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump, Racks = f.IsRacks, Cover = f.IsCover, Pieces = f.Pieces, Hub = f.Hub, Wheel = f.WheelNamed(null)?.name }).ToList();
+            .Select(f => new FittingInfo { Key = f.Key, Name = DeckFitting.NameOf(ship, f), Home = f.Home, Box = f.Box, Pump = f.IsPump, Racks = f.IsRacks, Cover = f.IsCover, Pieces = f.Pieces, Hub = f.Hub, Wheel = f.WheelNamed(null)?.name, Gear = f.WheelNamed(null)?.gearRatio ?? 0f }).ToList();
 
         public List<float> Floors(float x, float z) => Surfaces(x, z, DeckFitting.Of(ship), true);
 

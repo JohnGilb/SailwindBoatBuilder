@@ -28,7 +28,9 @@
 - `DeckFitting` moves the ship's own helms, pumps, cargo racks and covers; `FittingEdits` has their rules. Racks and covers are parts
   one orders, known by their names (`...rack`, `...cover`), and the game itself names their shape in the walked copy.
 - `HelmSpec` is a helm that was added, `HelmEdits` finds its place and has its rules, and `HelmBuilder` copies it from one of the
-  ship's own, or from another ship's (`HelmSpec.From`) if she has a tiller, which is a wheel to the game but has no stand.
+  ship's own, or from another ship's (`HelmSpec.From`). Any ship can have any of them. A tiller is a wheel to the game but has no stand, so it isn't copied.
+  The sanbuq's post goes far below her deck, so a copy for another ship is cut off there (`HelmEdits.Foot`).
+  `DeckFitting.ToLend` lists those: one of each look, and of mods' ships only a wheel one can see on a stand of its own (`Mounts`, `KnownToLend`).
   `NoTiller` switches that off, as long as an added helm stands on her. `AddedHelm` on its wheel keeps the wheels from working against each other.
 - `Ghost` is the green shape of what isn't there yet; `EditorWindow.ShowGhost` says what it is for.
 - `DeckGear` takes fife rails and the like off copied masts, by name or by shape, from what is seen and what is walked into.

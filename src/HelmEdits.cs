@@ -9,16 +9,18 @@ namespace ShipBuilder
     {
         public const float Smallest = 0.4f, Largest = 2f, MostLean = 90f;
 
-        /// <summary>One like this one, at the nearest good place to it. Or to her tiller if it is another ship's.</summary>
+        /// <summary>One like this one, at the nearest good place to it. Or to her own helm if it is another ship's.</summary>
         /// <param name="tiller">The room that it takes.</param>
-        public static HelmSpec Add(ShipLayout layout, FittingInfo model, IHull hull, IRigCatalog catalog, Bounds? tiller = null)
+        /// <param name="beside">Her own wheel, for another ship's to stand by. Null if she has none.</param>
+        public static HelmSpec Add(ShipLayout layout, FittingInfo model, IHull hull, IRigCatalog catalog, Bounds? tiller = null, FittingInfo beside = null)
         {
-            Vector3 at = model.From == 0 ? FittingEdits.At(layout, model) : tiller?.center ?? Vector3.zero;
+            FittingInfo near = model.From == 0 ? model : beside;
+            Vector3 at = near != null ? FittingEdits.At(layout, near) : tiller?.center ?? Vector3.zero;
             var helm = new HelmSpec
             {
                 Name = Enumerable.Range(1, layout.Helms.Count + 1).Select(i => "added helm " + i).First(n => layout.Helms.All(h => h.Name != n)),
                 What = model.Key, From = model.From, Wheel = model.Wheel, Home = model.Home, Hub = model.Hub, Low = model.Box.min, High = model.Box.max,
-                Turn = model.From == 0 ? FittingEdits.Turn(layout, model) : 0f
+                Turn = near != null ? FittingEdits.Turn(layout, near) : 0f
             };
             layout.Helms.Add(helm);
             FittingInfo info = helm.Info(layout);
@@ -27,14 +29,15 @@ namespace ShipBuilder
                 for (float z = -8f; z <= 8f; z += 0.5f)
                     places.Add(new Vector3(x, 0f, z));
             places = places.OrderBy(p => p.sqrMagnitude).ToList();
-            if (model.From != 0) // a tiller may reach out over the stern, and isn't on the deck
+            if (near == null) // a tiller may reach out over the stern, and isn't on the deck
                 at.y = places.Select(off => FittingEdits.OnDeck(hull, at, at.x + off.x, at.z + off.z)).FirstOrDefault(d => d != null)?.y ?? at.y;
+            foreach (bool level in model.From == 0 ? new[] { false } : new[] { true, false }) // if there is no such place, one that will do
             foreach (Vector3 off in places)
             {
                 if (!(FittingEdits.OnDeck(hull, at, at.x + off.x, at.z + off.z) is Vector3 deck) || Mathf.Abs(deck.y - at.y) > 1f)
                     continue;
                 helm.At = deck;
-                if (HasRoom(helm, hull, true) && (model.From == 0 || IsLevelBehind(helm, hull)) && !(tiller is Bounds taken && Box(helm).Intersects(taken)) && FittingEdits.InTheWay(layout, helm, info, FittingEdits.All(layout, hull)) == null
+                if (HasRoom(helm, hull, true) && (!level || IsLevelBehind(helm, hull)) && !(tiller is Bounds taken && Box(helm).Intersects(taken)) && FittingEdits.InTheWay(layout, helm, info, FittingEdits.All(layout, hull)) == null
                     && !layout.Masts.Any(m => catalog.Mast(m.Template) is MastInfo stock && Hits(helm, m, stock)))
                     return helm;
             }
@@ -51,6 +54,23 @@ namespace ShipBuilder
                 Vector3 at = helm.Point(helm.Hub) + helm.Facing(Vector3.back) * away;
                 return hull.Floors(at.x, at.z).Any(y => Mathf.Abs(y - helm.At.y) < step);
             });
+        }
+
+        /// <summary>
+        /// Where the deck was that a helm stood on. The sanbuq's post goes on down through hers, and could come out of another ship's
+        /// bottom, so a copy is cut off there.
+        /// </summary>
+        public static float Foot(float lowest, float hub)
+        {
+            const float most = 1.9f, usual = 1.35f;
+            return hub - lowest > most ? hub - usual : lowest;
+        }
+
+        /// <summary>A wheel of this size, which turns about its x. A tiller is long and thin.</summary>
+        public static bool IsRound(Vector3 size)
+        {
+            float y = Mathf.Abs(size.y), z = Mathf.Abs(size.z);
+            return Mathf.Min(y, z) > 0.3f && Mathf.Max(y, z) < 1.4f * Mathf.Min(y, z);
         }
 
         private static Bounds Box(HelmSpec helm)
