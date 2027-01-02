@@ -7,6 +7,12 @@
     <AssemblyName Condition="'$(BuildName)' == ''">ShipBuilder</AssemblyName>
     <RootNamespace>ShipBuilder</RootNamespace>
     <Version>0.6.1</Version>
+    <!-- What Windows shows in the DLL's properties. -->
+    <AssemblyTitle>Ship Builder, a mod for Sailwind</AssemblyTitle>
+    <Product>Ship Builder</Product>
+    <Company>JohnGilb</Company>
+    <Copyright>Copyright (c) 2026 JohnGilb</Copyright>
+    <Description>BepInEx plugin for the game Sailwind. Source: https://github.com/JohnGilb/SailwindBoatBuilder</Description>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
     <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
