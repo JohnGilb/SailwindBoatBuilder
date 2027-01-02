@@ -69,6 +69,18 @@ namespace ShipBuilder.Tests
         }
 
         [Test]
+        public void AnotherShipsStandsByHerOwnWheelAndClearOfIt()
+        {
+            ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
+            FittingInfo own = Model;
+            FittingEdits.Place(layout, own, new Vector3(0f, 1f, -2f), 180f); // it was moved
+            HelmSpec helm = HelmEdits.Add(layout, Lent, Deck, new Catalog(), null, own);
+            Assert.AreEqual((40, 1f, 180f), (helm.From, helm.At.y, helm.Turn));
+            Assert.Less((helm.At - new Vector3(0f, 1f, -2f)).magnitude, 3f);
+            Assert.IsEmpty(Wrong(layout, helm).Where(p => p.Error).Select(p => p.ToString()));
+        }
+
+        [Test]
         public void ATillerOverTheSternIsNoHindrance()
         {
             ShipLayout layout = Make.Layout(Make.Mast("m", 0f));
@@ -96,6 +108,13 @@ namespace ShipBuilder.Tests
                 Assert.IsTrue(HelmEdits.IsRound(wheel), wheel.ToString());
             foreach (Vector3 other in new[] { new Vector3(0.41f, 2.22f, 0.13f), new Vector3(1.06f, 1.33f, 0.21f), new Vector3(0.14f, 0.14f, 3.65f), Vector3.zero })
                 Assert.IsFalse(HelmEdits.IsRound(other), other.ToString());
+        }
+
+        [Test]
+        public void APostThatGoesOnBelowDeckIsCutOffThere()
+        {
+            Assert.AreEqual(2.01f, HelmEdits.Foot(-0.46f, 3.36f), 0.001f); // the sanbuq's
+            Assert.AreEqual(1f, HelmEdits.Foot(1f, 2.04f), 0.001f);
         }
 
         [Test]

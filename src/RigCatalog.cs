@@ -140,6 +140,8 @@ namespace ShipBuilder
         public string FromName;
         /// <summary>If that ship has several that look different: 2 for the second. Else 0.</summary>
         public int FromWhich;
+        /// <summary>Of a helm to copy: the same for two that one can't tell apart.</summary>
+        public string Look;
         /// <summary>A HelmSpec, and not her own.</summary>
         public bool Added;
         /// <summary>Degrees that a helm's wheel turns for each degree of the rudder. 0: unknown.</summary>

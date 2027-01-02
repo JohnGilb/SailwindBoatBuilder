@@ -45,6 +45,8 @@ namespace ShipBuilder
             var shapes = new HashSet<string>(wheel.GetComponentsInChildren<MeshFilter>(true).Where(m => m.sharedMesh).Select(m => m.sharedMesh.name));
             foreach (MeshFilter part in model.StandShapes())
             {
+                if (spec.From != 0 && helm.CutOff(model, part, spec.Home))
+                    continue;
                 Transform made = helm.Part(model, part.transform, spec.Home);
                 made.gameObject.AddComponent<MeshFilter>().sharedMesh = part.sharedMesh;
                 made.gameObject.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
@@ -71,6 +73,26 @@ namespace ShipBuilder
             helm.seen.gameObject.SetActive(true);
             helm.Solid.gameObject.SetActive(true);
             return helm;
+        }
+
+        /// <summary>Makes only what is above the deck of a part that goes on below it.</summary>
+        /// <returns>False if it doesn't, or can't be cut.</returns>
+        private bool CutOff(DeckFitting model, MeshFilter part, Vector3 home)
+        {
+            const float little = 0.3f, all = 100f;
+            model.HomeOfPart(part.transform, out Vector3 at, out Quaternion facing);
+            Quaternion upIsZ = Quaternion.FromToRotation(Vector3.up, Vector3.forward); // it is cut along z
+            Matrix4x4 to = Matrix4x4.Rotate(upIsZ) * Matrix4x4.TRS(at - home, facing, part.transform.lossyScale);
+            if (!part.sharedMesh.isReadable || part.sharedMesh.vertices.Min(v => to.MultiplyPoint3x4(v).z) > -little)
+                return false;
+            Mesh above = MeshParts.Between(part.sharedMesh, to, 0f, all, 0f, all);
+            if (!above)
+                return true; // all of it was below
+            Transform made = Child(part.name, seen, Vector3.zero, Quaternion.Inverse(upIsZ), Vector3.one, part.gameObject.layer);
+            made.gameObject.AddComponent<MeshFilter>().sharedMesh = above;
+            made.gameObject.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
+            Child(part.name, Solid, Vector3.zero, Quaternion.Inverse(upIsZ), Vector3.one, Solid.gameObject.layer).gameObject.AddComponent<MeshCollider>().sharedMesh = above;
+            return true;
         }
 
         private Transform Part(DeckFitting model, Transform part, Vector3 home)
@@ -186,9 +208,13 @@ namespace ShipBuilder
                     Locked(wheel) = false;
         }
 
-        /// <summary>The rudder that is on her, or else one that could be.</summary>
+        /// <summary>The rudder that her own helm turns, or else one that is on her, or that could be.</summary>
         internal static HingeJoint RudderOn(BoatRefs ship)
         {
+            HingeJoint steered = ship.GetComponentsInChildren<GPButtonSteeringWheel>().Where(w => !w.GetComponent<AddedHelm>()).Select(w => w.attachedRudder)
+                .FirstOrDefault(r => r && r.gameObject.activeInHierarchy && r.GetComponent<Rudder>());
+            if (steered)
+                return steered;
             Rudder rudder = ship.GetComponentsInChildren<Rudder>().FirstOrDefault() ?? ship.GetComponentsInChildren<Rudder>(true).FirstOrDefault();
             return rudder ? rudder.GetComponent<HingeJoint>() : null;
         }

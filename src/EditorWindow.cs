@@ -118,6 +118,7 @@ namespace ShipBuilder
                 showDesigns = false;
             if (Open && (Session == null || Session.Yard != yard || Session.Ship.gameObject != boat))
                 Session = new EditSession(yard);
+                othersHelms = null;
             OverWindow = (Open ? window : launcher).Contains(Mouse);
             PointedAt = !Open || OverWindow ? null : HandleAt(Mouse)?.At ?? pointedWinch?.Position ?? pointedPulley?.At ?? FirstFoot() ?? (pointed != null && StayMath.PointOf(Session.Work, pointed, out Vector3 end) ? end : (Vector3?)null);
             HasMouse = dragging != null || OverWindow || PointedAt != null || Open && pointed != null;
@@ -1662,6 +1663,8 @@ namespace ShipBuilder
         private List<FittingInfo> fittings = new List<FittingInfo>();
         private List<string> toOrder = new List<string>();
         private string fittingKey;
+        /// <summary>The helms of other ships while they are listed, if she has one of her own. Else null.</summary>
+        private List<FittingInfo> othersHelms;
 
         /// <summary>There is something to move, or a helm to add: a ship with a tiller may have nothing that moves.</summary>
         private bool HasDeck => fittings.Count > 0 || Session.HelmsToLend().Count > 0;
@@ -1677,17 +1680,25 @@ namespace ShipBuilder
             List<FittingInfo> own = fittings.Where(f => !f.Pump && !f.Added && f.Wheel != null).ToList();
             if (own.Count == 0 && Session.HelmsToLend().Count > 0)
                 GUILayout.Label("She has no wheel of her own to copy, but can have one like another ship's. A tiller stays until you hide it, and both turn the rudder.", wrapped);
-            List<FittingInfo> models = own.Count > 0 ? own : Session.HelmsToLend();
+            List<FittingInfo> models = own.ToList();
+            if (own.Count == 0)
+                models = Session.HelmsToLend();
+            else if (othersHelms != null)
+                models.AddRange(othersHelms);
             if (models.Any(m => m.Gear > 0f))
                 GUILayout.Label("7:1 means that the wheel turns 7° for each degree of rudder. The more it has to turn, the finer and slower she steers.", wrapped);
             foreach (FittingInfo model in models)
-                if (GUILayout.Button((model.From != 0 ? $"Add a helm like the {model.FromName}'s{(model.FromWhich > 0 ? ", no. " + model.FromWhich : "")}" : own.Count == 1 ? "Add a helm" : "Add a helm like: " + model.Name.ToLower() + Mark(model))
+                if (GUILayout.Button((model.From != 0 ? $"Add a helm like the {model.FromName}'s{(model.FromWhich > 0 ? ", no. " + model.FromWhich : "")}" : own.Count == 1 ? "Add a helm like her own" : "Add a helm like: " + model.Name.ToLower() + Mark(model))
                     + (model.Gear > 0f ? $" ({model.Gearing})" : "")))
                 {
                     fittingKey = Session.AddHelm(model).Name;
                     fittings = Session.Fittings();
+                    othersHelms = null; // what comes next is its place
                     return;
                 }
+            if (own.Count > 0 && Session.HelmsToLend().Count > 0)
+                if (GUILayout.Button(othersHelms != null ? "Fewer helms" : "Add a helm like another ship's..."))
+                    othersHelms = othersHelms != null ? null : Session.HelmsOfOthers();
             if (Session.Work.Helms.Count > 0 && Session.HasTiller)
             {
                 bool off = GUILayout.Toggle(Session.Work.NoTiller, " Hide her tiller (or other old helm)");

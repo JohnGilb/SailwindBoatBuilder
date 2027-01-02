@@ -39,11 +39,10 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
   others follow, and so does the other side. **Place them for me** goes back to the mod's own choice.
   If you don't want the rule, set `Require shrouds` to false in the mod's config.
 - **Crow's nests** on any mast, at the height and size you like. Click one from the rungs to climb in, and from inside to get down.
-- **Deck:** move the ship's own helm and bilge pumps, or add more helms like hers: anywhere someone can get at them, turned, tilted
-  and at 40 to 200% of the size. All of them turn the same rudder, and the one you take hold of has it. A ship with a
-  tiller has no wheel to copy, so she can have one like another ship's, mods' ships too. The button shows its gearing: at 7:1 the
-  wheel turns 7° for each degree of rudder, which is finer and slower than 3:1. Then you can hide the
-  tiller, or keep it and steer with either.
+- **Deck:** move the ship's own helm and bilge pumps, or add more helms, like hers or like another ship's, mods' ships too: anywhere someone can get at them, turned, tilted
+  and at 40 to 200% of the size. All of them turn the same rudder, and the one you take hold of has it. The
+  button shows a helm's gearing: at 7:1 the wheel turns 7° for each degree of rudder, which is finer and slower than 3:1.
+  On a ship with a tiller you can then hide that, or keep it and steer with either.
   The brig's cargo racks and the medium junk's canvas cover can be moved too. The racks move as one,
   and cargo on them stays where it is, so take it off first. A cover keeps its height while you drag it.
 - **Names:** give a mast, a stay or a sail a name of your own, in the field above its sliders. The window still says what it is made from.

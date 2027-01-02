@@ -318,7 +318,10 @@ namespace ShipBuilder
         // ---- To copy it ----
 
         /// <summary>Ships whose helm is a wheel on a post of its own, which looks right on any deck.</summary>
-        private static readonly int[] Lenders = { 40, 10, 90, 30, 50 };
+        private static readonly int[] Lenders = { 40, 10, 20, 90, 80, 30, 70, 50 };
+
+        /// <summary>Her two helms stand on different things.</summary>
+        private const int LargeJunk = 70;
 
         /// <summary>Helms of mods' ships whose stand is somewhere else on her, so that there is no finding it: the Harun Al-Rashid's.</summary>
         private static readonly Dictionary<int, string[][]> KnownToLend = new Dictionary<int, string[][]>
@@ -327,7 +330,7 @@ namespace ShipBuilder
         };
 
         /// <summary>
-        /// Helms of other ships, for one that has none to copy: a tiller is part of her rudder. Of those that look and steer alike
+        /// Helms that any ship can have one like. Of those that look and steer alike
         /// only the first, as many mods took the brig's.
         /// </summary>
         public static List<FittingInfo> ToLend()
@@ -335,7 +338,7 @@ namespace ShipBuilder
             var all = new List<FittingInfo>();
             var seen = new HashSet<string>();
             foreach (int lender in Lenders)
-                Add(lender, HelmsToLend(Lender(lender)).Take(1));
+                Add(lender, HelmsToLend(Lender(lender)).Take(lender == LargeJunk ? 2 : 1)); // the brig's are alike, and a mod's may be in the sanbuq
             foreach (int lender in SaveLoadManager.instance.GetCurrentObjects().Where(o => o && o.GetComponent<BoatRefs>()).Select(o => o.sceneIndex).Where(i => !Known.ContainsKey(i)))
                 try
                 {
@@ -356,17 +359,21 @@ namespace ShipBuilder
             }
         }
 
+        /// <summary>How the helms look that are on her and can be moved, which are offered as her own.</summary>
+        public static IEnumerable<string> LooksOfOwn(BoatRefs ship) => Of(ship).Where(f => f.kind == Helm && f.IsFitted && f.WheelNamed(null)).Select(f => f.LooksLike());
+
         private FittingInfo ToLend(int lender)
         {
             GPButtonSteeringWheel wheel = WheelNamed(null);
                 // She is far away and switched off, so there is no asking what it stands on. But it is a post, and has a foot.
             Bounds box = BoxAtHome(StandShapes());
-            float foot = box.min.y;
+            float foot = HelmEdits.Foot(box.min.y, Hub.y);
+            box.SetMinMax(new Vector3(box.min.x, foot, box.min.z), box.max);
             box.Encapsulate(BoxAtHome(ShapesOf(wheel.transform)));
             string name = MastTemplate.NameOf(ship).Replace('_', ' ');
             return new FittingInfo
             {
-                Key = Key, Name = Helm, From = lender, FromName = name.StartsWith("The ") ? name.Substring(4) : name, Wheel = wheel.name, Gear = wheel.gearRatio,
+                Key = Key, Name = Helm, From = lender, FromName = name.StartsWith("The ") ? name.Substring(4) : name, Wheel = wheel.name, Gear = wheel.gearRatio, Look = LooksLike(),
                 Hub = Hub, Home = new Vector3(Hub.x, foot, Hub.z), Box = box
             };
         }
