@@ -45,7 +45,7 @@ In a shipyard, press **Build her freely** and start from the ship's present rig 
   The brig's cargo racks and the medium junk's canvas cover can be moved too. The racks move as one,
   and cargo on them stays where it is, so take it off first. A cover keeps its height while you drag it.
 - **Names:** give a mast, a stay or a sail a name of your own, in the field above its sliders. The window still says what it is made from.
-  Virtual Crew shows your names for the sails (from its next version), unless you gave them others there.
+  Virtual Crew shows your names for the sails (0.4.9 or newer), unless you gave them others there.
 - **Designs:** keep a rig in a file, put it on again later, or give it to someone with the same ship. What you leave unconfirmed is
   kept there as "Unfinished". The files are in `BepInEx/config/ShipBuilder/designs`.
 - The buttons Port, Starboard, Bow, Stern, Top and Focus take the camera there; the same one again goes back.
